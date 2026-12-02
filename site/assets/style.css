@@ -23,6 +23,15 @@
   --tok-num: #b0432f;
   --tok-com: #8b939c;
   --tok-fn: #1f5f8f;
+  /* Couleurs des points de passage (jour 2). */
+  --wp-r: #c4463a;
+  --wp-o: #d9822b;
+  --wp-y: #d9b42c;
+  --wp-g: #3f8f5a;
+  --wp-b: #3a6fb0;
+  --wp-v: #7d4f9e;
+  --wp-ink: #ffffff;
+  --wp-y-ink: #1e2227;
   --shadow: 0 1px 2px rgba(30, 34, 39, .06), 0 4px 16px rgba(30, 34, 39, .05);
 
   --font-text: "Source Serif 4", "Iowan Old Style", Georgia, serif;
@@ -55,6 +64,14 @@
     --tok-num: #f0a08c;
     --tok-com: #707a85;
     --tok-fn: #8dc1ea;
+    --wp-r: #e06a5c;
+    --wp-o: #eb9a4a;
+    --wp-y: #e8c955;
+    --wp-g: #66b47f;
+    --wp-b: #6f9bd6;
+    --wp-v: #a98ad0;
+    --wp-ink: #121519;
+    --wp-y-ink: #121519;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
     color-scheme: dark;
   }
@@ -80,6 +97,14 @@
   --tok-num: #f0a08c;
   --tok-com: #707a85;
   --tok-fn: #8dc1ea;
+  --wp-r: #e06a5c;
+  --wp-o: #eb9a4a;
+  --wp-y: #e8c955;
+  --wp-g: #66b47f;
+  --wp-b: #6f9bd6;
+  --wp-v: #a98ad0;
+  --wp-ink: #121519;
+  --wp-y-ink: #121519;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
   color-scheme: dark;
 }
@@ -597,3 +622,42 @@ a.cal-card:hover { transform: translateY(-2px); border-color: var(--accent); }
 
 .msg { margin: .75rem 0 0; font-size: .85rem; }
 .msg.err { color: var(--hl); }
+
+/* --- Jour 2 : ruban de points de passage et cercle des couleurs ---------- */
+
+.wp-r { --wp: var(--wp-r); }
+.wp-o { --wp: var(--wp-o); }
+.wp-y { --wp: var(--wp-y); --wp-text: var(--wp-y-ink); }
+.wp-g { --wp: var(--wp-g); }
+.wp-b { --wp: var(--wp-b); }
+.wp-v { --wp: var(--wp-v); }
+
+.ribbon-wrap { overflow-x: auto; margin: 0 0 .5rem; }
+svg.ribbon { display: block; width: 100%; height: auto; font-family: var(--font-mono); }
+svg.ribbon .cell rect { fill: var(--wp); }
+svg.ribbon .cell text { fill: var(--wp-text, var(--wp-ink)); font-size: 14px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+svg.ribbon .cell.reached rect { stroke: var(--ink); stroke-width: 2; }
+svg.ribbon .pos { fill: var(--ink-faint); font-size: 9px; text-anchor: middle; }
+svg.ribbon .pos.here { fill: var(--hl); font-weight: 600; font-size: 11px; }
+svg.ribbon .hop path { fill: none; stroke: var(--ink-faint); stroke-width: 1.5; }
+svg.ribbon .hop text { fill: var(--ink-soft); font-size: 11px; text-anchor: middle; }
+svg.ribbon .hop.last path { stroke: var(--hl); stroke-width: 2.2; }
+svg.ribbon .hop.last text { fill: var(--hl); font-weight: 600; }
+svg.ribbon .robot { fill: var(--hl); transition: transform .35s ease; }
+
+.chip.wp { border-left: 4px solid var(--wp); }
+
+.swatches { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .4rem 0; font-family: var(--font-ui); font-size: .82rem; }
+.swatches .lbl { min-width: 9rem; color: var(--ink-soft); }
+.swatches .btn { min-width: 2.4rem; padding-left: .5rem; padding-right: .5rem; font-family: var(--font-mono); border-left: 4px solid var(--wp); }
+
+svg.wheel { display: block; width: 100%; max-width: 19rem; height: auto; margin: .5rem auto; font-family: var(--font-mono); }
+svg.wheel .node circle { fill: var(--wp); }
+svg.wheel .node text { fill: var(--wp-text, var(--wp-ink)); font-size: 15px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+svg.wheel .node .idx { fill: var(--ink-faint); font-size: 10px; font-weight: 400; }
+svg.wheel .node.from circle { stroke: var(--ink); stroke-width: 3; }
+svg.wheel .node.to circle { stroke: var(--hl); stroke-width: 3; }
+svg.wheel .arc { fill: none; stroke: var(--hl); stroke-width: 2.5; }
+svg.wheel .head { fill: var(--hl); }
+svg.wheel .stepno { fill: var(--hl); font-size: 12px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.chip.off { opacity: .3; text-decoration: line-through; }

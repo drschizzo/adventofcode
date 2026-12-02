@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 2 · Les champs fulminants — Advent of Code 2026</title>
+  <meta name="description" content="Suivre un robot sur un motif de couleurs qui se répète : arithmétique modulaire, explication pas à pas de la solution du jour 2.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="2">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 2 · 2 décembre 2026</p>
+    <h1>Les champs fulminants</h1>
+    <p class="original">Titre original : « Fulminating Farmland »</p>
+    <p class="lead">Un robot avance le long d'une file de balises colorées qui répète toujours le même motif de six couleurs. Pour savoir quelle distance il parcourt, on peut le faire avancer case par case ; on peut aussi remarquer que seule sa position dans le motif compte, et calculer chaque déplacement d'une seule opération. La seconde partie demande de réordonner son programme pour qu'il aille le plus loin possible, ce qui mène à une règle gloutonne, puis à une formule.</p>
+    <ul class="tags"><li>simulation</li><li>arithmétique modulaire</li><li>opérateur %</li><li>réduire l'état</li><li>algorithme glouton</li><li>complexité</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Dans une ferme, un robot arrose, fertilise et désherbe en suivant une longue file de balises, que l'énoncé appelle des <em>points de passage</em>. Ces points portent six couleurs qui se succèdent toujours dans le même ordre : rouge (<code>r</code>), orange (<code>o</code>), jaune (<code>y</code>), vert (<code>g</code>), bleu (<code>b</code>) et violet (<code>v</code>). La file commence par un point rouge, sur lequel se trouve le robot :</p>
+<pre><code>roygbvroygbvroygbvroygbv...</code></pre>
+      <p>Le programme du robot (l'entrée du puzzle) est une suite de lettres. Chaque lettre désigne une couleur, et le robot se rend au <strong>prochain</strong> point de cette couleur, devant lui. Il faut calculer la distance totale parcourue à la fin du programme, en comptant un point de passage comme une unité de distance.</p>
+      <div class="note warn">
+        <span class="label">Le prochain, pas l'actuel</span>
+        <p>Si l'instruction demande la couleur du point où se trouve déjà le robot, celui-ci ne reste pas sur place : il va au point suivant de cette couleur, six cases plus loin. C'est pourquoi un <code>r</code> en première instruction coûte 6, et non 0.</p>
+      </div>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>L'énoncé déroule le programme <code>obbvb</code>. Le robot, sur le rouge de départ, va d'abord à l'orange qui le suit immédiatement (distance 1). Puis il cherche le prochain bleu : il passe le jaune et le vert et l'atteint au bout de 3 cases. L'instruction suivante demande encore du bleu ; comme il est déjà sur un bleu, il doit aller jusqu'au bleu du cycle suivant, à 6 cases. Un violet est ensuite juste devant lui (1), puis le bleu suivant se trouve 5 cases plus loin, après être repassé par le rouge. Au total : 1&nbsp;+&nbsp;3&nbsp;+&nbsp;6&nbsp;+&nbsp;1&nbsp;+&nbsp;5&nbsp;=&nbsp;16.</p>
+      <p>La figure&nbsp;1 reproduit ce trajet. Chaque case est un point de passage, numérotée à partir de 0 ; chaque arc représente une instruction, avec la distance parcourue. Les trois autres programmes de l'énoncé sont aussi disponibles.</p>
+
+      <figure class="figure wide" id="fig-walk">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Le robot (triangle) exécute le programme une instruction à la fois. La ligne de code sous la description montre le calcul qu'effectue la solution pour cette instruction ; il est expliqué plus bas.</figcaption>
+      </figure>
+
+      <p>Deux remarques ressortent de ce trajet.</p>
+      <p>La première : <strong>le robot n'avance jamais en arrière</strong>. La distance totale parcourue est donc simplement le numéro du point où il termine. Sur l'exemple, il finit sur le point n°&nbsp;16, et la réponse est 16.</p>
+      <p>La seconde : <strong>la distance d'une instruction ne dépend que de deux couleurs</strong>, celle du point où se trouve le robot et celle qui est demandée. Aller du violet au bleu coûte 5 que le robot soit au point n°&nbsp;5 ou au point n°&nbsp;11. Le motif se répétant à l'identique, chaque cycle de six cases ressemble au précédent.</p>
+      <p>La première remarque donne une solution directe ; la seconde permet de l'écrire plus simplement.</p>
+
+      <h2 id="simulation" data-toc="Une première idée">Une première idée : faire avancer le robot case par case</h2>
+      <p>On peut traduire l'énoncé tel quel. Le robot a une position, un numéro de case qui commence à 0. Pour chaque instruction, il avance d'une case, puis continue tant que la case atteinte n'a pas la bonne couleur. La couleur de la case n°&nbsp;<var>p</var> s'obtient à partir du motif <code>"roygbv"</code> : comme le motif se répète toutes les six cases, c'est la lettre d'indice <var>p</var>&nbsp;%&nbsp;6, le reste de la division de <var>p</var> par 6.</p>
+<pre><code class="language-python">
+COLORS = "roygbv"
+
+def travel_step_by_step(program):
+    position = 0
+    for color in program:
+        position += 1
+        while COLORS[position % 6] != color:
+            position += 1
+    return position
+</code></pre>
+      <p>Le premier <code>position += 1</code>, placé avant la boucle <code>while</code>, traduit la règle du « prochain » point : même si la case actuelle a la bonne couleur, le robot la quitte avant de chercher. La fonction renvoie la position finale, qui est, d'après la première remarque, la distance totale.</p>
+      <p>Cette version est correcte, et elle n'est pas lente : chaque instruction fait avancer le robot de six cases au plus, donc la boucle intérieure tourne au plus six fois. Mais elle cherche une à une des cases dont on connaît déjà la couleur. On peut obtenir la même distance par un calcul.</p>
+
+      <h2 id="modulo" data-toc="Calculer la distance">Calculer la distance directement</h2>
+      <p>Numérotons les couleurs dans l'ordre du motif : rouge 0, orange 1, jaune 2, vert 3, bleu 4, violet 5. On appelle ce numéro l'<em>indice</em> de la couleur. Si le robot est sur une couleur d'indice <var>h</var> et qu'on lui demande la couleur d'indice <var>t</var>, combien de cases doit-il parcourir&nbsp;?</p>
+      <p>Lorsque <var>t</var> est plus grand que <var>h</var>, la réponse est <var>t</var>&nbsp;−&nbsp;<var>h</var> : du jaune (2) au violet (5), il y a 3 cases. Lorsque <var>t</var> est plus petit, le robot doit d'abord terminer le cycle en cours et repasser par le rouge : du vert (3) à l'orange (1), il fait 3 cases pour atteindre le rouge suivant, puis 1 de plus, soit 4. C'est <var>t</var>&nbsp;−&nbsp;<var>h</var>&nbsp;+&nbsp;6.</p>
+      <p>Il est plus simple de voir les six couleurs disposées en cercle, comme les heures d'une horloge. Le robot tourne toujours dans le même sens, et la distance est le nombre de pas pour aller d'une couleur à l'autre. La figure&nbsp;2 permet de choisir les deux couleurs.</p>
+
+      <figure class="figure" id="fig-wheel">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Les six couleurs sur un cercle, avec leur indice. La flèche suit le trajet du robot entre la couleur actuelle (contour foncé) et la couleur demandée (contour rouge) ; les nombres comptent les pas.</figcaption>
+      </figure>
+
+      <p>Les deux cas se réunissent en une seule formule grâce à l'opérateur <strong>modulo</strong>, noté <code>%</code> en Python. <var>a</var>&nbsp;%&nbsp;<var>m</var> est le reste de la division entière de <var>a</var> par <var>m</var>. Quand <var>m</var> est positif, Python garantit que ce reste est compris entre 0 et <var>m</var>&nbsp;−&nbsp;1, y compris lorsque <var>a</var> est négatif : <code>(1 - 3) % 6</code> vaut 4, car −2&nbsp;=&nbsp;6&nbsp;×&nbsp;(−1)&nbsp;+&nbsp;4. Calculer <code>(t - h) % 6</code> revient donc à ajouter 6 lorsque la différence est négative, et à la laisser telle quelle sinon. C'est exactement ce qu'on cherchait.</p>
+      <div class="note">
+        <span class="label">Attention selon le langage</span>
+        <p>Tous les langages ne suivent pas cette convention. En C, en Java ou en JavaScript, <code>(1 - 3) % 6</code> vaut −2 : le signe du résultat suit celui de <var>a</var>. Le script de cette page, écrit en JavaScript, doit donc calculer <code>((t - h) % 6 + 6) % 6</code> pour obtenir le même résultat que Python.</p>
+      </div>
+      <p>Un cas reste à part : quand <var>t</var>&nbsp;=&nbsp;<var>h</var>, la formule donne 0, alors que le robot doit faire un tour complet. Comme une distance réelle est toujours comprise entre 1 et 6, on remplace 0 par 6 :</p>
+<pre><code class="language-python">
+INDEX = {color: i for i, color in enumerate(COLORS)}
+
+def distance(here, color):
+    gap = (INDEX[color] - here) % len(COLORS)
+    return gap if gap else len(COLORS)
+</code></pre>
+      <p>Le dictionnaire <code>INDEX</code> associe à chaque lettre son indice : <code>{"r": 0, "o": 1, "y": 2, "g": 3, "b": 4, "v": 5}</code>. On aurait pu appeler <code>COLORS.index(color)</code>, qui donne le même résultat en parcourant la chaîne ; le dictionnaire, présenté au <a href="day01.html">jour&nbsp;1</a>, fait cette correspondance en un seul accès. La longueur du motif est écrite <code>len(COLORS)</code> plutôt que 6, pour que la fonction reste juste si le motif changeait.</p>
+      <p>L'expression <code>gap if gap else len(COLORS)</code> renvoie <code>gap</code> s'il est non nul, et la longueur du motif sinon. En Python, l'entier 0 est considéré comme faux dans une condition, et tout autre entier comme vrai.</p>
+
+      <h2 id="etat" data-toc="Ne garder que la couleur">Ne garder que la couleur</h2>
+      <p>Avec <code>distance</code>, il n'est plus nécessaire de connaître le numéro de case du robot : seule la couleur sur laquelle il se trouve intervient. Et après chaque instruction, cette couleur est connue d'avance, puisque c'est celle qu'on vient de demander. Le parcours complet tient alors en quelques lignes :</p>
+<pre><code class="language-python">
+def travel(program, start=0):
+    here = start
+    total = 0
+    for color in program:
+        total += distance(here, color)
+        here = INDEX[color]
+    return total
+</code></pre>
+      <p>La variable <code>here</code> contient l'indice de la couleur actuelle, de 0 à 5 ; <code>total</code> accumule les distances. Ce passage d'un numéro de case, qui peut grandir sans limite, à un indice qui ne prend que six valeurs est une idée qui reviendra souvent : on ne conserve d'une situation que ce qui influence la suite. On dit qu'on a <strong>réduit l'état</strong> du problème, l'état désignant l'ensemble des informations dont dépend l'étape suivante.</p>
+      <p>Les deux versions donnent le même résultat, ce qui fournit au passage une vérification utile : la distance accumulée par <code>travel</code> doit être égale à la position finale calculée par <code>travel_step_by_step</code>.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : réordonner le programme</h2>
+      <p>Le programme ne mène pas le robot assez loin. Les lutins ne peuvent pas en taper un nouveau, mais ils peuvent changer l'ordre des lettres existantes. Ils appliquent pour cela une règle précise : à chaque déplacement, le robot doit recevoir, parmi les instructions qui restent, celle qui le fait aller le plus loin. Il faut calculer la distance totale obtenue avec le programme ainsi réordonné.</p>
+      <p>Sur l'exemple <code>rybryb</code>, le robot part du rouge. Une instruction <code>r</code> le ferait avancer de 6, <code>b</code> de 4, <code>y</code> de 2 : on place donc les deux <code>r</code> en premier. Il ne reste alors que <code>b</code> (4) et <code>y</code> (2) ; on prend <code>b</code>. Depuis ce bleu, l'autre <code>b</code> vaut 6 et un <code>y</code> 4 : on prend <code>b</code>. Restent les deux <code>y</code>, à 4 puis 6. Le programme devient <code>rrbbyy</code>, pour une distance de 6&nbsp;+&nbsp;6&nbsp;+&nbsp;4&nbsp;+&nbsp;6&nbsp;+&nbsp;4&nbsp;+&nbsp;6&nbsp;=&nbsp;32.</p>
+
+      <h3>Une règle gloutonne</h3>
+      <p>Une méthode qui, à chaque étape, fait le choix le plus avantageux sur le moment, sans jamais revenir dessus, s'appelle un <strong>algorithme glouton</strong>. Ici, c'est l'énoncé qui l'impose ; on verra plus bas qu'elle donne d'ailleurs la meilleure distance possible, ce qui n'est pas toujours le cas des règles gloutonnes.</p>
+      <p>Pour l'appliquer, il faut savoir, depuis la couleur actuelle, dans quel ordre essayer les autres. La plus lointaine est la couleur actuelle elle-même (6 cases) ; viennent ensuite celle qui la précède dans le motif (5 cases), puis celle d'avant (4), et ainsi de suite jusqu'à la suivante (1). Si le robot est sur la couleur d'indice <var>h</var>, la couleur située à <var>s</var> cases devant lui a l'indice (<var>h</var>&nbsp;+&nbsp;<var>s</var>)&nbsp;%&nbsp;6. Il suffit donc d'essayer <var>s</var>&nbsp;=&nbsp;6, 5, 4, 3, 2, 1 et de prendre la première couleur encore disponible. C'est le calcul de la partie&nbsp;1 lu dans l'autre sens : au lieu de chercher la distance d'une couleur donnée, on cherche la couleur d'une distance donnée.</p>
+      <p>Il faut aussi savoir combien d'instructions de chaque couleur il reste. Un dictionnaire de comptes, comme au <a href="day01.html">jour&nbsp;1</a>, convient : on le remplit en lisant le programme, puis on décrémente le compte de chaque couleur utilisée.</p>
+<pre><code class="language-python">
+def rearrange(program, start=0):
+    remaining = {color: 0 for color in COLORS}
+    for color in program:
+        remaining[color] += 1
+    here = start
+    order = []
+    for _ in range(len(program)):
+        for step in range(len(COLORS), 0, -1):
+            color = COLORS[(here + step) % len(COLORS)]
+            if remaining[color]:
+                break
+        remaining[color] -= 1
+        order.append(color)
+        here = INDEX[color]
+    return "".join(order)
+</code></pre>
+      <p>La boucle intérieure s'arrête (<code>break</code>) sur la première couleur dont le compte n'est pas nul. Elle en trouve toujours une, puisqu'elle n'est exécutée que tant qu'il reste des instructions à placer. Le dictionnaire est initialisé avec les six couleurs à zéro, pour que <code>remaining[color]</code> existe même pour une couleur absente du programme.</p>
+      <p>La figure&nbsp;5 applique cette règle aux exemples de l'énoncé. À chaque étape, la ligne « Préférences » donne les six couleurs dans l'ordre où on les essaie, avec la distance correspondante.</p>
+
+      <figure class="figure wide" id="fig-greedy">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> La règle gloutonne, une instruction à la fois. Les couleurs barrées n'ont plus d'instruction disponible ; la couleur retenue est mise en évidence.</figcaption>
+      </figure>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>Une fois le programme réordonné, il reste à calculer la distance qu'il fait parcourir. C'est exactement ce que fait <code>travel</code>, qui n'a pas besoin de changer. La partie&nbsp;2 se compose donc de la nouvelle fonction et de l'ancienne :</p>
+<pre><code class="language-python">
+def part2(program):
+    return travel(rearrange(program))
+</code></pre>
+      <p>Séparer « choisir l'ordre » de « mesurer le trajet » a un autre avantage : on peut afficher et tester le programme réordonné lui-même. Les tests vérifient par exemple que <code>rearrange("rybryb")</code> renvoie bien <code>"rrbbyy"</code>, comme dans l'énoncé.</p>
+
+      <h3>Ce que fait réellement la règle</h3>
+      <p>En faisant tourner la figure&nbsp;5, on remarque que les couleurs arrivent toujours par blocs, et toujours dans le même ordre. Ce n'est pas un hasard.</p>
+      <p>Tant qu'il reste des instructions de la couleur sur laquelle se trouve le robot, c'est le meilleur choix (6 cases) : le robot les utilise donc toutes d'affilée. Au départ, il est sur le rouge, et il commence par épuiser les <code>r</code>. Il passe ensuite à la couleur disponible la plus lointaine, c'est-à-dire la première présente dans l'ordre violet, bleu, vert, jaune, orange, et en épuise à son tour toutes les instructions. Depuis cette nouvelle couleur, les couleurs qu'il préférerait sont celles qui la précèdent dans ce même ordre, et elles sont déjà épuisées. Il continue donc avec la suivante disponible. Le programme réordonné est toujours de la forme :</p>
+      <div class="equation">tous les <code>r</code>, puis tous les <code>v</code>, <code>b</code>, <code>g</code>, <code>y</code>, <code>o</code></div>
+      <p>On peut en déduire la distance sans rien simuler. Si tous les déplacements valaient 6, le total serait 6<var>n</var>, pour <var>n</var> instructions. Seuls les changements de bloc coûtent moins : passer du rouge au violet fait perdre 1 case, du violet au bleu 1 case, du rouge directement au bleu 2 cases. Chaque changement fait reculer d'autant la couleur du robot dans le motif, et ces reculs s'additionnent. Au total, la perte est égale au recul entre le rouge et la couleur du dernier bloc : 0 si le programme ne contient que du rouge, 1 s'il finit par du violet, et ainsi de suite jusqu'à 5 s'il finit par de l'orange. Ce recul s'écrit (−<var>i</var>)&nbsp;%&nbsp;6, où <var>i</var> est l'indice de la dernière couleur :</p>
+      <div class="equation">distance = 6<var>n</var> − (−<var>i</var><sub>dernière</sub>)&nbsp;%&nbsp;6</div>
+      <p>Les exemples de l'énoncé le confirment : <code>rybryb</code> finit par du jaune, 6&nbsp;×&nbsp;6&nbsp;−&nbsp;4&nbsp;=&nbsp;32 ; <code>groovyyoyo</code> contient de l'orange, 6&nbsp;×&nbsp;10&nbsp;−&nbsp;5&nbsp;=&nbsp;55. Dès qu'un programme contient au moins un <code>o</code>, la réponse est 6<var>n</var>&nbsp;−&nbsp;5 ; c'est le cas de l'entrée utilisée pour cette page.</p>
+      <p>La solution garde malgré tout la version qui applique la règle pas à pas : elle suit l'énoncé et reste juste si la règle change. La formule sert de vérification indépendante ; un des tests compare les deux sur des programmes aléatoires.</p>
+
+      <h3>La règle est-elle la meilleure possible&nbsp;?</h3>
+      <p>L'énoncé présente la règle comme une astuce pour aller loin, sans affirmer qu'elle donne la distance maximale. On peut le démontrer avec la notion de perte introduite ci-dessus.</p>
+      <p>Appelons <em>perte</em>, à un moment donné, l'écart entre 6 fois le nombre d'instructions exécutées et la distance parcourue. Chaque instruction ajoute à la perte un nombre entre 0 et 5, égal au recul de la couleur du robot dans le motif. La perte ne diminue donc jamais. De plus, à chaque instant, elle est égale, à un multiple de 6 près, au recul entre le rouge et la couleur actuelle : elle vaut au moins 1 quand le robot est sur du violet, au moins 4 sur du jaune, au moins 5 sur de l'orange.</p>
+      <p>Or, quel que soit l'ordre choisi, le robot doit à un moment se trouver sur chacune des couleurs du programme. Il passe donc par la couleur dont le recul est le plus grand, et sa perte finale vaut au moins ce recul. La règle gloutonne atteint exactement cette valeur, puisque cette couleur est celle de son dernier bloc. Aucun autre ordre ne peut faire mieux.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties. La fonction <code>parse</code> retire les espaces et retours à la ligne de l'entrée, et refuse tout caractère qui n'est pas une des six couleurs (voir <a href="#cas-limites">Cas limites</a>).</p>
+      <div class="code-file">days/day02/solution.py</div>
+<!-- code:days/day02/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 2: Fulminating Farmland."""
+
+import sys
+from pathlib import Path
+
+# The waypoints repeat this pattern forever; the robot starts on the first "r".
+COLORS = "roygbv"
+INDEX = {color: i for i, color in enumerate(COLORS)}
+
+
+def parse(text):
+    """Turn the puzzle input into a string of colour letters."""
+    program = "".join(text.split())
+    for color in program:
+        if color not in INDEX:
+            raise ValueError(f"unknown colour {color!r}")
+    return program
+
+
+def distance(here, color):
+    """Distance from a waypoint of colour index `here` to the next `color` waypoint."""
+    gap = (INDEX[color] - here) % len(COLORS)
+    # A gap of 0 means the target has our own colour: the next one is a full cycle away.
+    return gap if gap else len(COLORS)
+
+
+def travel(program, start=0):
+    """Total distance covered by the robot while following the whole program."""
+    here = start
+    total = 0
+    for color in program:
+        total += distance(here, color)
+        here = INDEX[color]
+    return total
+
+
+def rearrange(program, start=0):
+    """Reorder the program so that every move is as long as possible (greedy rule)."""
+    remaining = {color: 0 for color in COLORS}
+    for color in program:
+        remaining[color] += 1
+    here = start
+    order = []
+    for _ in range(len(program)):
+        # Try the targets from the farthest (our own colour, 6) down to the nearest (1).
+        for step in range(len(COLORS), 0, -1):
+            color = COLORS[(here + step) % len(COLORS)]
+            if remaining[color]:
+                break
+        remaining[color] -= 1
+        order.append(color)
+        here = INDEX[color]
+    return "".join(order)
+
+
+def part1(program):
+    return travel(program)
+
+
+def part2(program):
+    return travel(rearrange(program))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day02.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    program = parse(path.read_text())
+    print("Part 1:", part1(program))
+    print("Part 2:", part2(program))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day02.txt</code> :</p>
+<pre><code>python3 days/day02/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>Notons <var>n</var> le nombre d'instructions du programme.</p>
+      <ul>
+        <li><strong>Simulation case par case</strong> : chaque instruction fait avancer le robot de 1 à 6 cases, et chaque case demande une comparaison. Le nombre total de comparaisons est égal à la distance parcourue, au plus 6<var>n</var>.</li>
+        <li><strong>Calcul direct</strong> : chaque instruction demande un accès au dictionnaire, une soustraction et un modulo, quel que soit le nombre de cases parcourues. Le travail est proportionnel à <var>n</var>.</li>
+      </ul>
+      <p>Les deux approches sont donc en <var>O</var>(<var>n</var>) : leur coût croît de la même façon avec la longueur du programme, et le calcul direct n'est plus rapide que d'un facteur constant, au plus 6. Pour savoir ce que vaut ce facteur en pratique, la figure&nbsp;3 donne la répartition des distances sur l'entrée utilisée pour écrire cette page, un programme de 1&nbsp;042 instructions.</p>
+
+      <figure class="figure" id="fig-dist">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Nombre d'instructions pour chaque distance, sur une entrée réelle. Les déplacements de 6 cases (tour complet) sont les plus nombreux.</figcaption>
+      </figure>
+
+      <p>La distance moyenne est d'environ 3,6 cases, pour un total de 3&nbsp;756. La simulation fait donc environ 3,6 fois plus de comparaisons que le calcul direct ; avec un millier d'instructions, la différence n'est pas mesurable. L'intérêt du calcul direct est ailleurs : son coût ne dépend pas de la longueur des déplacements. Si le motif comptait mille couleurs au lieu de six, la simulation pourrait parcourir jusqu'à mille cases par instruction, alors que <code>distance</code> ferait toujours le même calcul.</p>
+      <p>Côté mémoire, la solution conserve deux entiers (<code>here</code> et <code>total</code>) et le petit dictionnaire <code>INDEX</code>, en plus du programme lui-même.</p>
+      <p>Pour la partie&nbsp;2, <code>rearrange</code> lit le programme une fois pour remplir le dictionnaire des comptes, puis essaie au plus six couleurs pour chacune des <var>n</var> instructions à placer : son coût est aussi en <var>O</var>(<var>n</var>). Elle construit un nouveau programme de même longueur, donc une mémoire proportionnelle à <var>n</var>. La formule, elle, n'a besoin que de <var>n</var> et de savoir quelles couleurs sont présentes, ce qui demande une seule lecture du programme et aucune mémoire supplémentaire notable.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>La même couleur deux fois</h3>
+      <p>C'est le seul cas où la formule doit être corrigée, et on l'a traité en remplaçant 0 par 6. Le programme <code>vvvvvv</code> de l'énoncé le teste six fois de suite : 5 pour le premier violet, puis 6 pour chacun des cinq suivants, soit 35.</p>
+      <h3>La première instruction</h3>
+      <p>Le robot part d'un point rouge sans y avoir été envoyé par une instruction. La solution le représente par <code>start=0</code>, l'indice du rouge. Une première instruction <code>r</code> donne bien 6 ; c'est le début du programme <code>roygbv</code>, dont le total vaut 6&nbsp;+&nbsp;1&nbsp;+&nbsp;1&nbsp;+&nbsp;1&nbsp;+&nbsp;1&nbsp;+&nbsp;1&nbsp;=&nbsp;11.</p>
+      <h3>Caractères inattendus</h3>
+      <p>L'entrée est une seule longue ligne. <code>parse</code> supprime tous les blancs, y compris le retour à la ligne final que contiennent souvent les fichiers téléchargés. Une lettre qui n'est pas une couleur provoquerait sinon une erreur <code>KeyError</code> peu explicite au milieu du calcul ; <code>parse</code> la détecte dès la lecture et lève une <code>ValueError</code> qui indique le caractère fautif.</p>
+      <h3>Des couleurs absentes</h3>
+      <p>Rien n'oblige le programme à utiliser les six couleurs. Dans l'entrée utilisée pour cette page, le jaune n'apparaît pas une seule fois. Cela ne change rien au calcul : le robot passe simplement sur les points jaunes sans s'y arrêter.</p>
+      <h3>Un programme vide</h3>
+      <p><code>travel("")</code> renvoie 0 : la boucle ne s'exécute pas et le total garde sa valeur initiale. <code>rearrange("")</code> renvoie une chaîne vide pour la même raison, et la partie&nbsp;2 vaut aussi 0. La formule de la partie&nbsp;2, en revanche, n'a pas de sens dans ce cas, puisqu'il n'y a pas de dernière couleur.</p>
+      <h3>Pas de rouge dans le programme</h3>
+      <p>Pour la partie&nbsp;2, le bloc rouge est alors vide, et le premier déplacement mène directement au premier bloc présent : 5 cases pour du violet, 4 pour du bleu, etc. La boucle de <code>rearrange</code> le gère sans traitement particulier : depuis le rouge de départ, elle saute la couleur <code>r</code>, dont le compte est nul.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre programme, ou en écrire un court pour observer le trajet. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Distances totales des deux parties pour le programme ci-dessus, programme réordonné (par blocs) et répartition des distances de la partie&nbsp;1. Le ruban de la partie&nbsp;1 est dessiné pour les programmes courts.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Vérifier.</strong> Écrivez un test qui compare <code>travel</code> et <code>travel_step_by_step</code> sur quelques centaines de programmes aléatoires (module <code>random</code>).</li>
+        <li><strong>Une table.</strong> Il n'existe que 36 couples (couleur actuelle, couleur demandée). Précalculez toutes les distances dans un tableau 6&nbsp;×&nbsp;6, puis réécrivez <code>travel</code> pour qu'il n'utilise plus que ce tableau. Quelle régularité observez-vous dans ses lignes&nbsp;?</li>
+        <li><strong>Marche arrière.</strong> Supposez que le robot recule au lieu d'avancer, vers le point précédent de la couleur indiquée. Que devient la formule de <code>distance</code>&nbsp;? Quel est le total pour <code>obbvb</code>&nbsp;?</li>
+        <li><strong>Un motif irrégulier.</strong> Avec le motif <code>"rroyg"</code>, une couleur peut apparaître plusieurs fois dans un même cycle. Pourquoi <code>INDEX</code> ne suffit-il plus&nbsp;? Que faut-il garder en mémoire comme état, et comment calculer la distance&nbsp;?</li>
+        <li><strong>La formule.</strong> Écrivez une fonction <code>part2_formula(program)</code> qui calcule la réponse de la partie&nbsp;2 sans construire le programme réordonné. Que doit-elle renvoyer pour un programme vide&nbsp;?</li>
+        <li><strong>Au plus court.</strong> Les lutins inversent la règle : à chaque déplacement, le robot reçoit l'instruction qui le fait aller le <em>moins</em> loin. Appliquez cette règle à la main sur <code>rybryb</code>, puis modifiez <code>rearrange</code> pour qu'elle la suive. Les instructions arrivent-elles encore par blocs&nbsp;?</li>
+        <li><strong>Compter les tours.</strong> Combien de fois le robot repasse-t-il par un point rouge pendant le programme&nbsp;? Exprimez la réponse à partir de la distance totale, sans simulation.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day02.js"></script>
+</body>
+</html>

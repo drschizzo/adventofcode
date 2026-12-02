@@ -15,5 +15,14 @@ window.AOC = {
         en: "Counting occurrences with a dictionary, then keeping the most and the least frequent ones.",
       },
     },
+    {
+      day: 2,
+      stars: 2,
+      title: { fr: "Les champs fulminants", en: "Fulminating Farmland" },
+      summary: {
+        fr: "Suivre un robot sur un motif de couleurs qui se répète avec le modulo, puis réordonner son programme par une règle gloutonne.",
+        en: "Following a robot along a repeating colour pattern with the modulo, then reordering its program with a greedy rule.",
+      },
+    },
   ],
 };
