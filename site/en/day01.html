@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 1 · Dusty Shed — Advent of Code 2026</title>
+  <meta name="description" content="Counting occurrences and keeping the most frequent ones: a step-by-step explanation of the day 1 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="1">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 1 · December 1, 2026</p>
+    <h1>Dusty Shed</h1>
+    <p class="lead">Find the three values that occur most often in a long list. The problem is simple, but it introduces a structure we will use on almost every day that follows: the dictionary.</p>
+    <ul class="tags"><li>dictionary</li><li>counting</li><li>sorting with a key</li><li>complexity</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="statement">The puzzle in brief</h2>
+      <p>The Elves are loading a supply train. Every container is labelled with a number that identifies the type of item inside, but the record of which number means which item has been lost. All anyone remembers is that three types of items used to be very common in the shed.</p>
+      <p>The puzzle input is the list of the numbers on all the containers, one per line. We need to find the three numbers that appear most often and report their product. The work therefore breaks down into three steps:</p>
+      <ol>
+        <li>count how many times each ID occurs;</li>
+        <li>keep the three IDs with the highest counts;</li>
+        <li>multiply those three IDs together.</li>
+      </ol>
+      <div class="note warn">
+        <span class="label">A common mix-up</span>
+        <p>We multiply the selected <strong>IDs</strong>, not their numbers of occurrences. In the example, the answer is 57 × 43 × 76, not 6 × 5 × 4.</p>
+      </div>
+
+      <h2 id="example">Working through the example</h2>
+      <p>Before writing any code, let's solve the example from the puzzle by hand. It contains 21 IDs.</p>
+      <p>On paper, a natural way to proceed is to read the list from top to bottom while keeping a two-column table: the ID on the left, the number of times we have seen it on the right. For each ID we read, we look for its row in the table. If it already has one, we add one to its count. If not, we add a new row with a count of one.</p>
+      <p>Figure&nbsp;1 does exactly that. Step through it to follow each decision, or press Play.</p>
+
+      <figure class="figure wide" id="fig-tally">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Building the table of counts, one ID at a time. The line of code below the description is the one that performs this step in the solution. Once the whole list has been read, the table can be sorted.</figcaption>
+      </figure>
+
+      <p>Two observations come out of this exercise.</p>
+      <p>First, <strong>the list was read only once</strong>. For each ID, there was a single question to answer: “have I seen this one before?” The answer decides whether to create a row or update one.</p>
+      <p>Second, <strong>the order of first appearance tells us nothing about frequency</strong>. ID 43 first shows up in ninth position, after 57, 55, 76, 78 and 45, yet it finishes second with 5 occurrences. We can only name the three most frequent IDs once the whole list has been read.</p>
+      <p>The final table reads: 57 appears 6 times, 43 appears 5 times, 76 appears 4 times, followed by 78 (3), 45 (2) and 55 (1). The expected answer is therefore:</p>
+      <div class="equation">57 × 43 × 76 = <span class="res">186,276</span></div>
+
+      <h2 id="first-idea" data-toc="A first idea">A first idea: count each ID separately</h2>
+      <p>A first approach follows the wording of the question almost literally: for each distinct ID, how many times does it appear in the list? In Python, a list can count the occurrences of a value with its <code>count</code> method, and a <code>set</code> gives us the distinct values:</p>
+<pre><code class="language-python">
+distinct = set(ids)
+counts = {id_: ids.count(id_) for id_ in distinct}
+</code></pre>
+      <p>This code is correct. But let's look at what it actually does. The call <code>ids.count(57)</code> walks through the entire list, from the first element to the last, to count the 57s. Then <code>ids.count(55)</code> walks through the entire list again to count the 55s. And so on: <strong>the list is read once for every distinct ID</strong>.</p>
+      <p>If the list holds <var>n</var> IDs, <var>k</var> of which are distinct, that amounts to <var>k</var>&nbsp;×&nbsp;<var>n</var> comparisons. For the example, 6&nbsp;×&nbsp;21&nbsp;=&nbsp;126, which is negligible. With 2,000 lines and 500 distinct IDs, however, we already reach a million comparisons, most of them wasted: on every pass, we examine thousands of values that are not the one we are looking for.</p>
+      <p>At this size, a computer copes without difficulty. But this kind of repeated work is exactly what makes some solutions unusable on harder puzzles, so it is worth learning to spot it now.</p>
+
+      <h2 id="one-pass">Counting in a single pass</h2>
+      <p>The manual method of Figure&nbsp;1 avoided this repetition: it read the list once while keeping a table up to date. To turn it into code, we need a structure that can quickly do two things: find the row for a given ID, and create one if it does not exist yet.</p>
+      <p>That is the job of a <strong>dictionary</strong> (<code>dict</code> in Python). A dictionary maps <em>keys</em> to <em>values</em>. Here, each key is an ID and its value is the number of times it occurs. What makes it useful is that looking up a key does not require going through the others. Internally, Python computes a number from the key, called its <em>hash</em>, which tells it directly where in an array to store or find the value. This is known as a <strong>hash table</strong>. In practice, reading or updating an entry takes a time that does not depend on how many entries are already there.</p>
+      <p>The counting function then looks like this:</p>
+<pre><code class="language-python">
+def count_occurrences(ids):
+    counts = {}
+    for id_ in ids:
+        counts[id_] = counts.get(id_, 0) + 1
+    return counts
+</code></pre>
+      <p>The central line is worth reading slowly, from right to left. <code>counts.get(id_, 0)</code> returns the current count of <code>id_</code> if it is already in the dictionary, and the default value <code>0</code> otherwise. We add 1 to it, then store the result under the key <code>id_</code>. This single line therefore covers both cases from Figure&nbsp;1: creating a row with a count of 1, and incrementing an existing one.</p>
+      <div class="note">
+        <span class="label">Why <code>id_</code> rather than <code>id</code>?</span>
+        <p><code>id</code> is the name of a built-in Python function. A trailing underscore is a common convention to avoid shadowing it.</p>
+      </div>
+      <div class="note">
+        <span class="label">In the standard library</span>
+        <p>The <code>collections</code> module provides <code>Counter</code>, a dictionary specialised for counting: <code>Counter(ids)</code> produces the same result as <code>count_occurrences(ids)</code>, and <code>Counter(ids).most_common(3)</code> directly returns the three most frequent entries. We write the explicit version here to see the mechanism; in everyday code, <code>Counter</code> would be the natural choice.</p>
+      </div>
+
+      <h2 id="selection">Keeping the three most frequent</h2>
+      <p>What remains is to extract the three IDs with the highest counts. The simplest approach is to sort the IDs by decreasing count and keep the first three. This is what the “Sort by count” button in Figure&nbsp;1 does.</p>
+<pre><code class="language-python">
+ranked = sorted(counts, key=lambda id_: counts[id_], reverse=True)
+top3 = ranked[:3]
+</code></pre>
+      <p>Iterating over a dictionary yields its keys, so <code>sorted(counts, ...)</code> sorts the IDs. The <code>key</code> parameter specifies what to compare them by. Here it is not the ID itself that matters but its number of occurrences: the function <code>lambda id_: counts[id_]</code> maps each ID to the value used to rank it. Finally, <code>reverse=True</code> puts the largest counts first.</p>
+      <p>Sorting every ID when we only want three may seem wasteful, and in principle it is: there are methods that select the largest elements without sorting everything (<code>heapq.nlargest</code>, in the standard library, is one of them). But the sort only involves the <var>k</var> distinct IDs, not the <var>n</var> lines of the list. The gain would be imperceptible, so we favour readability.</p>
+      <p>The final product is obtained with a simple loop (or with <code>math.prod</code>).</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution, exactly as it appears in the repository. It contains the three steps of the puzzle, each in its own function, plus an extra check explained in the <a href="#edge-cases">Edge cases</a> section.</p>
+      <div class="code-file">days/day01/solution.py</div>
+<!-- code:days/day01/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 1: Dusty Shed."""
+
+import sys
+from pathlib import Path
+
+
+def parse(text):
+    """Turn the puzzle input into a list of integer IDs."""
+    return [int(line) for line in text.split()]
+
+
+def count_occurrences(ids):
+    """Count how many times each ID appears, in a single pass."""
+    counts = {}
+    for id_ in ids:
+        counts[id_] = counts.get(id_, 0) + 1
+    return counts
+
+
+def most_common(counts, k):
+    """Return the k most frequent IDs, most frequent first."""
+    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=True)
+    # If the k-th and (k+1)-th IDs share the same count, the answer is ambiguous.
+    if len(ranked) &gt; k and counts[ranked[k - 1]] == counts[ranked[k]]:
+        raise ValueError(f"tie at rank {k}: the selection is ambiguous")
+    return ranked[:k]
+
+
+def part1(ids):
+    product = 1
+    for id_ in most_common(count_occurrences(ids), 3):
+        product *= id_
+    return product
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day01.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    ids = parse(path.read_text())
+    print("Part 1:", part1(ids))
+</code></pre>
+<!-- /code -->
+      <p>To run it on your own input, saved as <code>inputs/day01.txt</code>:</p>
+<pre><code>python3 days/day01/solution.py</code></pre>
+
+      <h2 id="cost">How much work does it take?</h2>
+      <p>Let's compare the two approaches by counting elementary operations. Let <var>n</var> be the length of the list and <var>k</var> the number of distinct IDs (we always have <var>k</var>&nbsp;≤&nbsp;<var>n</var>).</p>
+      <ul>
+        <li><strong>Naive approach</strong>: <var>k</var> full passes over the list, roughly <var>k</var>&nbsp;×&nbsp;<var>n</var> operations.</li>
+        <li><strong>Dictionary approach</strong>: a single pass (<var>n</var> operations), followed by sorting the <var>k</var> IDs, which takes on the order of <var>k</var>&nbsp;×&nbsp;log₂&nbsp;<var>k</var> comparisons.</li>
+      </ul>
+      <p>Figure&nbsp;2 lets you vary <var>n</var> and <var>k</var>. The bars use a logarithmic scale: each tick mark is a factor of one thousand.</p>
+
+      <figure class="figure" id="fig-cost">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Approximate number of operations for each approach. These are orders of magnitude, not timings: they show how the amount of work changes as the input grows.</figcaption>
+      </figure>
+
+      <p>When <var>k</var> is small, the two approaches are close: reading the list three or four times does not cost much more than reading it once. The gap widens as <var>k</var> grows. In the extreme case where every ID is distinct (<var>k</var>&nbsp;=&nbsp;<var>n</var>), the cost of the naive approach becomes proportional to <var>n</var>²: doubling the size of the input multiplies the work by four. The dictionary approach stays only slightly more expensive than a single read of the list.</p>
+      <p>This is often summarised with “big O” notation: the naive approach is <var>O</var>(<var>k</var>·<var>n</var>), the dictionary approach is <var>O</var>(<var>n</var>&nbsp;+&nbsp;<var>k</var>&nbsp;log&nbsp;<var>k</var>). The notation does not give an exact running time; it describes how the cost grows with the size of the data.</p>
+      <p>As for memory, the dictionary holds one entry per distinct ID, so it takes space proportional to <var>k</var>.</p>
+
+      <h2 id="edge-cases">Edge cases</h2>
+      <h3>Ties</h3>
+      <p>The puzzle implicitly assumes that “the three most common IDs” is well defined. But suppose the third and fourth IDs both occur 4 times: which one should we keep?</p>
+      <p>The <code>sorted</code> function would not settle this in any meaningful way. Its sort is <em>stable</em>: two elements with the same count stay in the order they were in, which here is the order of first appearance in the list. The result would depend on a detail that has nothing to do with the question. Rather than silently returning an arbitrary answer, <code>most_common</code> checks for this case and reports the ambiguity:</p>
+<pre><code class="language-python">
+if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
+    raise ValueError(f"tie at rank {k}: the selection is ambiguous")
+</code></pre>
+      <p>Only a tie at the boundary, between third and fourth place, is a problem. If the first and second are tied, their order changes, but the set of three selected IDs stays the same, and multiplication gives the same product whatever the order of the factors.</p>
+      <h3>Fewer than three distinct IDs</h3>
+      <p>If the list contained only one or two different IDs, <code>ranked[:3]</code> would return fewer than three elements and the product would have fewer than three factors. A valid input does not have this property; the solution does not handle it, but the tool in the next section reports it.</p>
+      <h3>Blank lines and spaces</h3>
+      <p>Parsing uses <code>text.split()</code>, which splits the text on any run of spaces or line breaks. A blank line at the end of the file, common in downloaded inputs, is therefore ignored without any special handling.</p>
+
+      <h2 id="try">Try it with your data</h2>
+      <p>You can paste your own input here, or edit the example to see what happens with a tie. The computation runs in your browser, using the same algorithm translated to JavaScript; no data is sent anywhere.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Counting, sorting and multiplying applied to the list above. The three selected IDs are highlighted.</figcaption>
+      </figure>
+
+      <h2 id="part-2">Part 2</h2>
+      <p class="muted">The second half of the puzzle will be explained here once it is unlocked.</p>
+
+      <h2 id="exercises">Going further</h2>
+      <ol>
+        <li><strong>Ties.</strong> Change <code>most_common</code> so that, when there is a tie at the boundary, it returns every possible selection instead of raising an error. How many different products can you get?</li>
+        <li><strong>Standard library.</strong> Rewrite <code>part1</code> in one or two lines using <code>collections.Counter</code> and <code>math.prod</code>. Check that the test on the example still passes.</li>
+        <li><strong>Measure.</strong> Using the <code>time</code> module, time both approaches on a random list of 100,000 IDs while varying the number of distinct IDs (10, 1,000, 100,000). Do the differences you observe match Figure&nbsp;2?</li>
+        <li><strong>Without sorting.</strong> Write a function that finds the three most frequent IDs in a single pass over the dictionary, keeping only the best three candidates seen so far. What is its cost?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Day navigation"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day01.js"></script>
+</body>
+</html>

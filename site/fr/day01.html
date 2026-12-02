@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 1 · La remise poussiéreuse — Advent of Code 2026</title>
+  <meta name="description" content="Compter des occurrences et retenir les plus fréquentes : explication pas à pas de la solution du jour 1.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="1">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 1 · 1<sup>er</sup> décembre 2026</p>
+    <h1>La remise poussiéreuse</h1>
+    <p class="original">Titre original : « Dusty Shed »</p>
+    <p class="lead">Trouver, dans une longue liste, les trois valeurs qui reviennent le plus souvent. Le problème est simple, mais il permet d'introduire une structure que l'on retrouvera presque tous les jours : le dictionnaire.</p>
+    <ul class="tags"><li>dictionnaire</li><li>comptage</li><li>tri avec clé</li><li>complexité</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Les lutins préparent un train de ravitaillement. Chaque caisse porte un numéro qui identifie le type d'objet qu'elle contient, mais la correspondance entre numéros et objets a été perdue. On sait seulement que trois types d'objets étaient autrefois très nombreux dans l'entrepôt.</p>
+      <p>L'entrée du puzzle est la liste des numéros de toutes les caisses, un par ligne. Il faut trouver les trois numéros qui apparaissent le plus souvent, puis donner leur produit. Le travail se découpe donc en trois étapes :</p>
+      <ol>
+        <li>compter le nombre d'occurrences de chaque identifiant ;</li>
+        <li>retenir les trois identifiants dont le compte est le plus élevé ;</li>
+        <li>multiplier ces trois identifiants entre eux.</li>
+      </ol>
+      <div class="note warn">
+        <span class="label">À ne pas confondre</span>
+        <p>On multiplie les <strong>identifiants</strong> retenus, et non leurs nombres d'occurrences. Sur l'exemple, le résultat est 57 × 43 × 76, et non 6 × 5 × 4.</p>
+      </div>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>Avant d'écrire la moindre ligne de code, faisons le travail à la main sur l'exemple de l'énoncé. Il contient 21 identifiants.</p>
+      <p>Sur papier, une façon naturelle de procéder consiste à lire la liste de haut en bas en tenant un tableau à deux colonnes : à gauche l'identifiant, à droite le nombre de fois où on l'a rencontré. Chaque fois qu'on lit un identifiant, on cherche sa ligne dans le tableau. S'il en a déjà une, on augmente son compte de un. Sinon, on ajoute une ligne avec un compte de un.</p>
+      <p>C'est exactement ce que fait la figure&nbsp;1. Avancez pas à pas pour suivre chaque décision, ou lancez la lecture automatique.</p>
+
+      <figure class="figure wide" id="fig-tally">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Construction du tableau des comptes, un identifiant à la fois. La ligne de code sous la description est celle qui, dans la solution, effectue cette étape. Une fois la liste entièrement lue, on peut trier le tableau.</figcaption>
+      </figure>
+
+      <p>Deux observations se dégagent de cette expérience.</p>
+      <p>La première : <strong>la liste n'a été lue qu'une seule fois</strong>. À chaque identifiant, une seule question s'est posée : « l'ai-je déjà rencontré&nbsp;? ». La réponse détermine s'il faut créer une ligne ou en modifier une.</p>
+      <p>La seconde : <strong>l'ordre d'apparition ne dit rien de la fréquence</strong>. L'identifiant 43 n'apparaît qu'en neuvième position, après 57, 55, 76, 78 et 45, et pourtant il termine deuxième avec 5 occurrences. On ne peut donc désigner les trois plus fréquents qu'une fois la lecture terminée.</p>
+      <p>Le tableau final est le suivant : 57 apparaît 6 fois, 43 apparaît 5 fois, 76 apparaît 4 fois, puis viennent 78 (3), 45 (2) et 55 (1). La réponse attendue est donc :</p>
+      <div class="equation">57 × 43 × 76 = <span class="res">186 276</span></div>
+
+      <h2 id="premiere-idee" data-toc="Une première idée">Une première idée : compter chaque identifiant séparément</h2>
+      <p>Une première approche traduit la question presque mot pour mot : pour chaque identifiant distinct, combien de fois apparaît-il dans la liste&nbsp;? En Python, une liste sait compter les occurrences d'une valeur grâce à sa méthode <code>count</code>, et un ensemble (<code>set</code>) permet d'obtenir les valeurs distinctes :</p>
+<pre><code class="language-python">
+distinct = set(ids)
+counts = {id_: ids.count(id_) for id_ in distinct}
+</code></pre>
+      <p>Ce code est correct. Regardons pourtant ce qu'il fait réellement. L'appel <code>ids.count(57)</code> parcourt toute la liste, du premier au dernier élément, pour compter les 57. Puis <code>ids.count(55)</code> la parcourt à nouveau entièrement pour compter les 55. Et ainsi de suite : <strong>la liste est relue une fois par identifiant distinct</strong>.</p>
+      <p>Si la liste contient <var>n</var> identifiants dont <var>k</var> distincts, cela représente <var>k</var>&nbsp;×&nbsp;<var>n</var> comparaisons. Sur l'exemple, 6&nbsp;×&nbsp;21&nbsp;=&nbsp;126, ce qui est négligeable. Mais avec 2&nbsp;000 lignes et 500 identifiants distincts, on atteint déjà un million de comparaisons, dont l'essentiel ne sert à rien : à chaque relecture, on examine des milliers de valeurs qui ne sont pas celle que l'on cherche.</p>
+      <p>Pour une énigme de cette taille, un ordinateur s'en accommode sans difficulté. Mais ce type de travail répété est précisément ce qui rend certaines solutions inutilisables dans les énigmes plus difficiles. Autant prendre dès maintenant l'habitude de le repérer.</p>
+
+      <h2 id="une-passe">Compter en une seule lecture</h2>
+      <p>La méthode manuelle de la figure&nbsp;1 évitait ce travail répété : elle ne lisait la liste qu'une fois, en tenant à jour un tableau. Pour la transposer en code, il faut une structure qui réponde rapidement à deux besoins : retrouver la ligne d'un identifiant, et en créer une s'il n'en a pas encore.</p>
+      <p>C'est le rôle d'un <strong>dictionnaire</strong> (<code>dict</code> en Python). Un dictionnaire associe des <em>clés</em> à des <em>valeurs</em>. Ici, chaque clé est un identifiant et la valeur associée est son nombre d'occurrences. Son intérêt est que l'accès à une clé ne demande pas de parcourir les autres. En interne, Python calcule à partir de la clé un nombre, appelé <em>empreinte</em> (ou <em>hash</em>), qui indique directement à quel emplacement d'un tableau ranger ou chercher la valeur. On parle de <strong>table de hachage</strong>. En pratique, lire ou modifier une entrée prend un temps qui ne dépend pas du nombre d'entrées déjà présentes.</p>
+      <p>La fonction de comptage s'écrit alors ainsi :</p>
+<pre><code class="language-python">
+def count_occurrences(ids):
+    counts = {}
+    for id_ in ids:
+        counts[id_] = counts.get(id_, 0) + 1
+    return counts
+</code></pre>
+      <p>La ligne centrale mérite d'être lue lentement, de droite à gauche. <code>counts.get(id_, 0)</code> renvoie le compte actuel de <code>id_</code> s'il est déjà présent dans le dictionnaire, et la valeur par défaut <code>0</code> sinon. On y ajoute 1, puis on range le résultat sous la clé <code>id_</code>. Cette seule ligne couvre donc les deux cas de la figure&nbsp;1 : la création d'une ligne avec un compte de 1, et l'incrément d'une ligne existante.</p>
+      <div class="note">
+        <span class="label">Pourquoi <code>id_</code> et pas <code>id</code>&nbsp;?</span>
+        <p><code>id</code> est le nom d'une fonction prédéfinie de Python. Ajouter un tiret bas final est une convention courante pour ne pas la masquer.</p>
+      </div>
+      <div class="note">
+        <span class="label">Dans la bibliothèque standard</span>
+        <p>Le module <code>collections</code> fournit <code>Counter</code>, un dictionnaire spécialisé dans le comptage : <code>Counter(ids)</code> produit le même résultat que <code>count_occurrences(ids)</code>, et <code>Counter(ids).most_common(3)</code> donne directement les trois plus fréquents. On écrit ici la version explicite pour voir le mécanisme ; dans un programme ordinaire, <code>Counter</code> serait le choix naturel.</p>
+      </div>
+
+      <h2 id="selection">Garder les trois plus fréquents</h2>
+      <p>Il reste à extraire les trois identifiants dont le compte est le plus élevé. L'approche la plus simple consiste à trier les identifiants par compte décroissant, puis à garder les trois premiers. C'est ce que fait le bouton « Trier par compte » de la figure&nbsp;1.</p>
+<pre><code class="language-python">
+ranked = sorted(counts, key=lambda id_: counts[id_], reverse=True)
+top3 = ranked[:3]
+</code></pre>
+      <p>Parcourir un dictionnaire donne ses clés : <code>sorted(counts, ...)</code> trie donc les identifiants. Le paramètre <code>key</code> indique selon quel critère les comparer. Ici, ce n'est pas l'identifiant lui-même qui compte, mais son nombre d'occurrences : la fonction <code>lambda id_: counts[id_]</code> associe à chaque identifiant la valeur qui servira à le classer. Enfin, <code>reverse=True</code> place les plus grands comptes en tête.</p>
+      <p>Trier tous les identifiants alors qu'on n'en veut que trois peut sembler excessif, et c'est vrai en principe : il existe des méthodes qui sélectionnent les plus grands éléments sans tout trier (<code>heapq.nlargest</code>, dans la bibliothèque standard, en est une). Mais le tri ne porte que sur les <var>k</var> identifiants distincts, et non sur les <var>n</var> lignes de la liste. Le gain serait imperceptible ; on privilégie la lisibilité.</p>
+      <p>Le produit final s'obtient avec une simple boucle (ou avec <code>math.prod</code>).</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt. On y retrouve les trois étapes de l'énoncé, chacune dans sa propre fonction, ainsi qu'une vérification supplémentaire expliquée dans la section <a href="#cas-limites">Cas limites</a>.</p>
+      <div class="code-file">days/day01/solution.py</div>
+<!-- code:days/day01/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 1: Dusty Shed."""
+
+import sys
+from pathlib import Path
+
+
+def parse(text):
+    """Turn the puzzle input into a list of integer IDs."""
+    return [int(line) for line in text.split()]
+
+
+def count_occurrences(ids):
+    """Count how many times each ID appears, in a single pass."""
+    counts = {}
+    for id_ in ids:
+        counts[id_] = counts.get(id_, 0) + 1
+    return counts
+
+
+def most_common(counts, k):
+    """Return the k most frequent IDs, most frequent first."""
+    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=True)
+    # If the k-th and (k+1)-th IDs share the same count, the answer is ambiguous.
+    if len(ranked) &gt; k and counts[ranked[k - 1]] == counts[ranked[k]]:
+        raise ValueError(f"tie at rank {k}: the selection is ambiguous")
+    return ranked[:k]
+
+
+def part1(ids):
+    product = 1
+    for id_ in most_common(count_occurrences(ids), 3):
+        product *= id_
+    return product
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day01.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    ids = parse(path.read_text())
+    print("Part 1:", part1(ids))
+</code></pre>
+<!-- /code -->
+      <p>Pour l'exécuter sur sa propre entrée, placée dans <code>inputs/day01.txt</code> :</p>
+<pre><code>python3 days/day01/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>Comparons les deux approches en comptant les opérations élémentaires. Notons <var>n</var> la longueur de la liste et <var>k</var> le nombre d'identifiants distincts (on a toujours <var>k</var>&nbsp;≤&nbsp;<var>n</var>).</p>
+      <ul>
+        <li><strong>Approche naïve</strong> : <var>k</var> parcours complets de la liste, soit environ <var>k</var>&nbsp;×&nbsp;<var>n</var> opérations.</li>
+        <li><strong>Approche par dictionnaire</strong> : un seul parcours (<var>n</var> opérations), puis le tri des <var>k</var> identifiants, qui demande de l'ordre de <var>k</var>&nbsp;×&nbsp;log₂&nbsp;<var>k</var> comparaisons.</li>
+      </ul>
+      <p>La figure&nbsp;2 permet de faire varier <var>n</var> et <var>k</var>. Les barres utilisent une échelle logarithmique : chaque graduation correspond à une multiplication par mille.</p>
+
+      <figure class="figure" id="fig-cost">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Nombre approximatif d'opérations pour chaque approche. Ce sont des ordres de grandeur, pas des mesures de temps : ils indiquent comment le travail évolue quand l'entrée grandit.</figcaption>
+      </figure>
+
+      <p>Lorsque <var>k</var> est petit, les deux approches sont proches : relire la liste trois ou quatre fois ne coûte pas beaucoup plus qu'une seule lecture. L'écart se creuse quand <var>k</var> grandit. Dans le cas extrême où tous les identifiants sont distincts (<var>k</var>&nbsp;=&nbsp;<var>n</var>), le coût de l'approche naïve devient proportionnel à <var>n</var>² : doubler la taille de l'entrée multiplie le travail par quatre. L'approche par dictionnaire, elle, reste à peine plus coûteuse qu'une simple lecture.</p>
+      <p>On résume souvent cela avec la notation « grand O » : l'approche naïve est en <var>O</var>(<var>k</var>·<var>n</var>), l'approche par dictionnaire en <var>O</var>(<var>n</var>&nbsp;+&nbsp;<var>k</var>&nbsp;log&nbsp;<var>k</var>). Cette notation ne donne pas un temps précis ; elle décrit la façon dont le coût croît avec la taille des données.</p>
+      <p>Côté mémoire, le dictionnaire contient une entrée par identifiant distinct : il occupe une place proportionnelle à <var>k</var>.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Les égalités</h3>
+      <p>L'énoncé suppose implicitement que « les trois identifiants les plus fréquents » sont bien définis. Imaginons pourtant que le troisième et le quatrième identifiants aient tous deux 4 occurrences : lequel retenir&nbsp;?</p>
+      <p>La fonction <code>sorted</code> ne trancherait pas de manière significative. Son tri est <em>stable</em> : deux éléments de même compte restent dans l'ordre où ils se trouvaient, ici l'ordre de première apparition dans la liste. Le résultat dépendrait donc d'un détail sans rapport avec la question. Plutôt que de renvoyer silencieusement une réponse arbitraire, <code>most_common</code> vérifie ce cas et signale l'ambiguïté :</p>
+<pre><code class="language-python">
+if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
+    raise ValueError(f"tie at rank {k}: the selection is ambiguous")
+</code></pre>
+      <p>Seule l'égalité à la frontière, entre le troisième et le quatrième, pose problème. Si le premier et le deuxième sont à égalité, l'ordre entre eux change, mais l'ensemble des trois identifiants retenus reste le même, et la multiplication donne le même produit quel que soit l'ordre des facteurs.</p>
+      <h3>Moins de trois identifiants distincts</h3>
+      <p>Si la liste ne contenait qu'un ou deux identifiants différents, <code>ranked[:3]</code> renverrait moins de trois éléments et le produit porterait sur moins de trois facteurs. Une entrée valide ne présente pas ce cas ; la solution ne le traite pas, mais l'outil de la section suivante le signale.</p>
+      <h3>Lignes vides et espaces</h3>
+      <p>La lecture utilise <code>text.split()</code>, qui découpe le texte sur n'importe quelle suite d'espaces ou de retours à la ligne. Une ligne vide en fin de fichier, fréquente dans les entrées téléchargées, est donc ignorée sans traitement particulier.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre entrée, ou modifier l'exemple pour observer l'effet d'une égalité. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Comptage, tri et produit appliqués à la liste ci-dessus. Les trois identifiants retenus sont mis en évidence.</figcaption>
+      </figure>
+
+      <h2 id="partie-2">Partie 2</h2>
+      <p class="muted">La seconde partie de l'énigme sera expliquée ici une fois débloquée.</p>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Égalités.</strong> Modifiez <code>most_common</code> pour qu'en cas d'égalité à la frontière, elle renvoie toutes les sélections possibles au lieu de lever une erreur. Combien de produits différents peut-on alors obtenir&nbsp;?</li>
+        <li><strong>Bibliothèque standard.</strong> Réécrivez <code>part1</code> en une ou deux lignes avec <code>collections.Counter</code> et <code>math.prod</code>. Vérifiez que le test sur l'exemple passe toujours.</li>
+        <li><strong>Mesurer.</strong> Avec le module <code>time</code>, mesurez les deux approches sur une liste aléatoire de 100&nbsp;000 identifiants, en faisant varier le nombre d'identifiants distincts (10, 1&nbsp;000, 100&nbsp;000). Les écarts observés correspondent-ils à ceux de la figure&nbsp;2&nbsp;?</li>
+        <li><strong>Sans tri.</strong> Écrivez une fonction qui trouve les trois plus fréquents en un seul parcours du dictionnaire, en conservant uniquement les trois meilleurs candidats rencontrés jusque-là. Quel est son coût&nbsp;?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day01.js"></script>
+</body>
+</html>

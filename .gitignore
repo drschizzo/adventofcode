@@ -1,0 +1,4 @@
+# Entrées personnelles de l'Advent of Code : à ne pas publier
+inputs/
+__pycache__/
+.DS_Store
