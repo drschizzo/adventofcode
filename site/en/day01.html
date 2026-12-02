@@ -16,8 +16,8 @@
   <section class="hero">
     <p class="eyebrow">Day 1 · December 1, 2026</p>
     <h1>Dusty Shed</h1>
-    <p class="lead">Find the three values that occur most often in a long list. The problem is simple, but it introduces a structure we will use on almost every day that follows: the dictionary.</p>
-    <ul class="tags"><li>dictionary</li><li>counting</li><li>sorting with a key</li><li>complexity</li></ul>
+    <p class="lead">Find the three values that occur most often in a long list, then the three that occur least often. The problem is simple, but it introduces a structure we will use on almost every day that follows: the dictionary.</p>
+    <ul class="tags"><li>dictionary</li><li>counting</li><li>sorting with a key</li><li>parameterising a function</li><li>complexity</li></ul>
   </section>
 
   <div class="layout">
@@ -95,8 +95,61 @@ top3 = ranked[:3]
       <p>Sorting every ID when we only want three may seem wasteful, and in principle it is: there are methods that select the largest elements without sorting everything (<code>heapq.nlargest</code>, in the standard library, is one of them). But the sort only involves the <var>k</var> distinct IDs, not the <var>n</var> lines of the list. The gain would be imperceptible, so we favour readability.</p>
       <p>The final product is obtained with a simple loop (or with <code>math.prod</code>).</p>
 
+      <h2 id="part-2" data-toc="Part 2">Part 2: the three least frequent</h2>
+      <p>The second half of the puzzle asks for the opposite of the first: find the three IDs that appear <em>least</em> often, and report their product. In the example, these are 55 (1 occurrence), 45 (2) and 78 (3):</p>
+      <div class="equation">55 × 45 × 78 = <span class="res">193,050</span></div>
+
+      <h3>The same table, read from the other end</h3>
+      <p>The most expensive step, counting, does not change. The dictionary built in Figure&nbsp;1 already holds all the information we need; only the selection is different. Once the IDs are sorted by count, the three most frequent sit at one end of the sorted list and the three least frequent at the other. Figure&nbsp;4 shows both readings of the same table.</p>
+
+      <figure class="figure" id="fig-ends">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> The example table, sorted by decreasing count. Part&nbsp;1 keeps the first three rows, part&nbsp;2 the last three.</figcaption>
+      </figure>
+
+      <h3>Generalising instead of duplicating</h3>
+      <p>A first idea would be to copy the function from part&nbsp;1, rename it and remove <code>reverse=True</code>. We would end up with two functions that are identical except for one argument. The drawback of this duplication shows up as soon as the code needs to change: the tie check, for instance, would have to be fixed twice, with nothing to guarantee that neither copy is forgotten.</p>
+      <p>It is better to turn that single difference into a parameter of the function:</p>
+<pre><code class="language-python">
+def select_by_count(counts, k, most_frequent):
+    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=most_frequent)
+    if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
+        raise ValueError(f"tie at rank {k}: the selection is ambiguous")
+    return ranked[:k]
+</code></pre>
+      <p>The <code>most_frequent</code> parameter is passed straight through to <code>reverse</code>. With <code>True</code>, the sort puts the largest counts first; with <code>False</code>, it puts the smallest first. Either way, we keep the first <var>k</var> elements, and the tie check applies unchanged.</p>
+      <p>The two parts now differ by a single word:</p>
+<pre><code class="language-python">
+def part1(ids):
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=True))
+
+
+def part2(ids):
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=False))
+</code></pre>
+      <p>Computing the product, which both parts need, has been moved into a small <code>product</code> function.</p>
+      <div class="note">
+        <span class="label">Keyword argument</span>
+        <p>We write <code>most_frequent=False</code> rather than a bare <code>False</code>. The result is the same, but the call can be understood without going back to the function definition.</p>
+      </div>
+
+      <h3>IDs that never appear</h3>
+      <p>One question is worth asking: isn't an ID that never appears in the list, in some sense, even less frequent than the others? The dictionary has no way of knowing. It only holds the IDs encountered while reading; an absent ID has no entry at all, rather than an entry with a count of zero.</p>
+      <p>Here, that is the right interpretation: the puzzle talks about the IDs “in the list”, that is, the types of containers that actually exist in the shed. But the distinction between a missing key and a zero count is worth remembering: in other problems, it changes the answer.</p>
+
+      <h3>The shape of the distribution</h3>
+      <p>Part&nbsp;2 makes the tie check more important than it might seem. In an arbitrary list, it is common for several IDs to appear only once; it would then be impossible to name “the three least frequent”.</p>
+      <p>To find out whether this risk exists, we can look at the problem from another angle: not “how many times does each ID appear?”, but “how many IDs appear once, twice, three times?” Figure&nbsp;5 shows this breakdown for the input used while writing this page: about 2,000 lines and 500 distinct IDs.</p>
+
+      <figure class="figure" id="fig-dist">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> Number of IDs for each count value, on a real input. The bars for counts 1, 2, 6 and 7 are so short they are barely visible: they cover only three IDs on each side.</figcaption>
+      </figure>
+
+      <p>Almost every ID appears 3, 4 or 5 times. On either side of that range there are only three IDs: their counts are 1, 1 and 2 on one side, 6, 6 and 7 on the other. The fourth least frequent ID appears 3 times, against 2 for the third; the fourth most frequent appears 5 times, against 6 for the third. There is therefore no tie at the boundary, and both selections are well defined. The two IDs that share a count of 1 are not a problem: both belong to the selection, and their relative order does not change the product. The structure of this distribution suggests that the input was deliberately built this way, so that the question has a unique answer.</p>
+
       <h2 id="code">The complete code</h2>
-      <p>Here is the whole solution, exactly as it appears in the repository. It contains the three steps of the puzzle, each in its own function, plus an extra check explained in the <a href="#edge-cases">Edge cases</a> section.</p>
+      <p>Here is the whole solution, exactly as it appears in the repository. It contains the steps of both parts, each in its own function, plus an extra check explained in the <a href="#edge-cases">Edge cases</a> section.</p>
       <div class="code-file">days/day01/solution.py</div>
 <!-- code:days/day01/solution.py -->
 <pre><code class="language-python">
@@ -119,20 +172,28 @@ def count_occurrences(ids):
     return counts
 
 
-def most_common(counts, k):
-    """Return the k most frequent IDs, most frequent first."""
-    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=True)
+def select_by_count(counts, k, most_frequent):
+    """Return the k most frequent IDs (or the k least frequent ones)."""
+    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=most_frequent)
     # If the k-th and (k+1)-th IDs share the same count, the answer is ambiguous.
     if len(ranked) &gt; k and counts[ranked[k - 1]] == counts[ranked[k]]:
         raise ValueError(f"tie at rank {k}: the selection is ambiguous")
     return ranked[:k]
 
 
+def product(values):
+    result = 1
+    for value in values:
+        result *= value
+    return result
+
+
 def part1(ids):
-    product = 1
-    for id_ in most_common(count_occurrences(ids), 3):
-        product *= id_
-    return product
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=True))
+
+
+def part2(ids):
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=False))
 
 
 if __name__ == "__main__":
@@ -140,9 +201,10 @@ if __name__ == "__main__":
     path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
     ids = parse(path.read_text())
     print("Part 1:", part1(ids))
+    print("Part 2:", part2(ids))
 </code></pre>
 <!-- /code -->
-      <p>To run it on your own input, saved as <code>inputs/day01.txt</code>:</p>
+      <p>To get both answers from your own input, saved as <code>inputs/day01.txt</code>:</p>
 <pre><code>python3 days/day01/solution.py</code></pre>
 
       <h2 id="cost">How much work does it take?</h2>
@@ -165,7 +227,7 @@ if __name__ == "__main__":
       <h2 id="edge-cases">Edge cases</h2>
       <h3>Ties</h3>
       <p>The puzzle implicitly assumes that “the three most common IDs” is well defined. But suppose the third and fourth IDs both occur 4 times: which one should we keep?</p>
-      <p>The <code>sorted</code> function would not settle this in any meaningful way. Its sort is <em>stable</em>: two elements with the same count stay in the order they were in, which here is the order of first appearance in the list. The result would depend on a detail that has nothing to do with the question. Rather than silently returning an arbitrary answer, <code>most_common</code> checks for this case and reports the ambiguity:</p>
+      <p>The <code>sorted</code> function would not settle this in any meaningful way. Its sort is <em>stable</em>: two elements with the same count stay in the order they were in, which here is the order of first appearance in the list. The result would depend on a detail that has nothing to do with the question. Rather than silently returning an arbitrary answer, <code>select_by_count</code> checks for this case and reports the ambiguity:</p>
 <pre><code class="language-python">
 if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
     raise ValueError(f"tie at rank {k}: the selection is ambiguous")
@@ -177,19 +239,17 @@ if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
       <p>Parsing uses <code>text.split()</code>, which splits the text on any run of spaces or line breaks. A blank line at the end of the file, common in downloaded inputs, is therefore ignored without any special handling.</p>
 
       <h2 id="try">Try it with your data</h2>
-      <p>You can paste your own input here, or edit the example to see what happens with a tie. The computation runs in your browser, using the same algorithm translated to JavaScript; no data is sent anywhere.</p>
+      <p>You can paste your own input here, or edit the example to see what happens with a tie at either end of the ranking. The computation runs in your browser, using the same algorithm translated to JavaScript; no data is sent anywhere.</p>
       <figure class="figure" id="fig-try">
         <div class="stage"></div>
-        <figcaption><b>Figure 3.</b> Counting, sorting and multiplying applied to the list above. The three selected IDs are highlighted.</figcaption>
+        <figcaption><b>Figure 3.</b> Counting, sorting and the products for both parts, applied to the list above. The selected IDs are highlighted.</figcaption>
       </figure>
-
-      <h2 id="part-2">Part 2</h2>
-      <p class="muted">The second half of the puzzle will be explained here once it is unlocked.</p>
 
       <h2 id="exercises">Going further</h2>
       <ol>
-        <li><strong>Ties.</strong> Change <code>most_common</code> so that, when there is a tie at the boundary, it returns every possible selection instead of raising an error. How many different products can you get?</li>
-        <li><strong>Standard library.</strong> Rewrite <code>part1</code> in one or two lines using <code>collections.Counter</code> and <code>math.prod</code>. Check that the test on the example still passes.</li>
+        <li><strong>Ties.</strong> Change <code>select_by_count</code> so that, when there is a tie at the boundary, it returns every possible selection instead of raising an error. How many different products can you get?</li>
+        <li><strong>Standard library.</strong> Rewrite <code>part1</code> and <code>part2</code> using <code>collections.Counter</code> and <code>math.prod</code>. Check that the tests on the example still pass.</li>
+        <li><strong>A single sort.</strong> Each part counts and sorts the list on its own. Write a function that computes both answers with a single count and a single sort.</li>
         <li><strong>Measure.</strong> Using the <code>time</code> module, time both approaches on a random list of 100,000 IDs while varying the number of distinct IDs (10, 1,000, 100,000). Do the differences you observe match Figure&nbsp;2?</li>
         <li><strong>Without sorting.</strong> Write a function that finds the three most frequent IDs in a single pass over the dictionary, keeping only the best three candidates seen so far. What is its cost?</li>
       </ol>

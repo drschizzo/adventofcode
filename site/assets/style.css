@@ -575,6 +575,9 @@ a.cal-card:hover { transform: translateY(-2px); border-color: var(--accent); }
 .bars .row.top { background: var(--accent-soft); }
 .bars .row.top .k { color: var(--accent); }
 .bars .row.dim { opacity: .5; }
+.bars .row.low { background: var(--hl-soft); }
+.bars .row.low .k { color: var(--hl); }
+.bars .row.low .fill { background: var(--hl); }
 
 .step-caption { min-height: 3.6rem; margin: 1rem 0; }
 .step-caption p { margin: 0; }

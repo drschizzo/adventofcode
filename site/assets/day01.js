@@ -3,6 +3,8 @@
  *   Figure 1 : construction pas à pas du dictionnaire des comptes, puis tri.
  *   Figure 2 : coût comparé de l'approche naïve et de l'approche par dictionnaire.
  *   Figure 3 : le même algorithme appliqué à une liste fournie par le lecteur.
+ *   Figure 4 : partie 2, le tableau trié lu par l'un ou l'autre bout.
+ *   Figure 5 : partie 2, nombre d'identifiants pour chaque valeur de compte.
  */
 (function () {
   "use strict";
@@ -28,8 +30,13 @@
       bad: "« {t} » n'est pas un nombre entier.",
       empty: "La liste est vide.",
       few: "Il y a moins de trois identifiants distincts.",
-      tie: "Attention : les identifiants classés 3e et 4e ont le même compte ({c}). La sélection des trois plus fréquents est ambiguë.",
-      stats: "{n} identifiants, {k} distincts. Les dix plus fréquents :",
+      tie: "Attention : les identifiants classés 3e et 4e en partant des plus fréquents ont le même compte ({c}).",
+      stats: "{n} identifiants, {k} distincts.",
+      mostHead: "Les cinq plus fréquents", leastHead: "Les cinq moins fréquents",
+      p1: "Partie 1", p2: "Partie 2",
+      showMost: "Trois plus fréquents (partie 1)", showLeast: "Trois moins fréquents (partie 2)",
+      tieLow: "Attention : les identifiants classés 3e et 4e en partant des moins fréquents ont le même compte ({c}).",
+      countCol: "compte", idsCol: "identifiants",
     },
     en: {
       key: "key", count: "count", bar: "occurrences",
@@ -47,8 +54,13 @@
       bad: "“{t}” is not an integer.",
       empty: "The list is empty.",
       few: "There are fewer than three distinct IDs.",
-      tie: "Warning: the IDs ranked 3rd and 4th have the same count ({c}). Choosing the three most frequent is ambiguous.",
-      stats: "{n} IDs, {k} distinct. The ten most frequent:",
+      tie: "Warning: counting from the most frequent, the IDs ranked 3rd and 4th have the same count ({c}).",
+      stats: "{n} IDs, {k} distinct.",
+      mostHead: "The five most frequent", leastHead: "The five least frequent",
+      p1: "Part 1", p2: "Part 2",
+      showMost: "Three most frequent (part 1)", showLeast: "Three least frequent (part 2)",
+      tieLow: "Warning: counting from the least frequent, the IDs ranked 3rd and 4th have the same count ({c}).",
+      countCol: "count", idsCol: "IDs",
     },
   }[lang];
 
@@ -231,6 +243,24 @@
     var ta = $("textarea", stage), out = $(".out", stage);
     ta.value = EXAMPLE.join("\n");
 
+    function rowsHtml(keys, counts, max, cls) {
+      var html = '<div class="bars" style="margin-top:.4rem"><div class="head"><span>' + T.key + "</span><span>" +
+        T.count + "</span><span>" + T.bar + "</span></div>";
+      keys.forEach(function (k, idx) {
+        html += '<div class="row' + (idx < 3 ? " " + cls : "") + '"><span class="k">' + k + '</span><span class="c">' +
+          counts.get(k) + '</span><span class="track"><span class="fill" style="width:' +
+          (counts.get(k) / max * 100) + '%"></span></span></div>';
+      });
+      return html + "</div>";
+    }
+
+    function result(label, keys, counts, tieMsg) {
+      var product = keys.reduce(function (p, k) { return p * BigInt(k); }, 1n);
+      var html = '<div class="equation"><span class="muted">' + label + " · </span>" + keys.join(" × ") +
+        ' = <span class="res">' + product.toLocaleString(lang === "fr" ? "fr-FR" : "en-US") + "</span></div>";
+      return html;
+    }
+
     function run() {
       var tokens = ta.value.split(/\s+/).filter(Boolean);
       if (!tokens.length) { out.innerHTML = '<p class="msg err">' + T.empty + "</p>"; return; }
@@ -240,29 +270,24 @@
           out.innerHTML = '<p class="msg err">' + fmt(T.bad, { t: tokens[j].slice(0, 20).replace(/</g, "&lt;") }) + "</p>";
           return;
         }
-        var id = BigInt(tokens[j]);
-        var key = id.toString();
+        var key = BigInt(tokens[j]).toString();
         counts.set(key, (counts.get(key) || 0) + 1);
       }
-      var ranked = Array.from(counts.keys()).sort(function (a, b) { return counts.get(b) - counts.get(a); });
-      var max = counts.get(ranked[0]);
-      var html = '<p class="msg">' + fmt(T.stats, { n: nf.format(tokens.length), k: nf.format(ranked.length) }) + "</p>" +
-        '<div class="bars" style="margin-top:.6rem"><div class="head"><span>' + T.key + "</span><span>" + T.count +
-        "</span><span>" + T.bar + "</span></div>";
-      ranked.slice(0, 10).forEach(function (k, idx) {
-        html += '<div class="row' + (idx < 3 ? " top" : "") + '"><span class="k">' + k + '</span><span class="c">' +
-          counts.get(k) + '</span><span class="track"><span class="fill" style="width:' +
-          (counts.get(k) / max * 100) + '%"></span></span></div>';
-      });
-      html += "</div>";
-      if (ranked.length < 3) {
+      var desc = Array.from(counts.keys()).sort(function (a, b) { return counts.get(b) - counts.get(a); });
+      var asc = Array.from(counts.keys()).sort(function (a, b) { return counts.get(a) - counts.get(b); });
+      var max = counts.get(desc[0]);
+      var html = '<p class="msg">' + fmt(T.stats, { n: nf.format(tokens.length), k: nf.format(desc.length) }) + "</p>" +
+        '<div class="two-col"><div><p class="msg"><b>' + T.mostHead + "</b></p>" + rowsHtml(desc.slice(0, 5), counts, max, "top") +
+        '</div><div><p class="msg"><b>' + T.leastHead + "</b></p>" + rowsHtml(asc.slice(0, 5), counts, max, "low") + "</div></div>";
+      if (desc.length < 3) {
         html += '<p class="msg err">' + T.few + "</p>";
       } else {
-        var top = ranked.slice(0, 3);
-        var product = top.reduce(function (p, k) { return p * BigInt(k); }, 1n);
-        html += '<div class="equation">' + top.join(" × ") + ' = <span class="res">' + product.toLocaleString(lang === "fr" ? "fr-FR" : "en-US") + "</span></div>";
-        if (ranked.length > 3 && counts.get(ranked[2]) === counts.get(ranked[3])) {
-          html += '<p class="msg err">' + fmt(T.tie, { c: counts.get(ranked[2]) }) + "</p>";
+        html += result(T.p1, desc.slice(0, 3), counts) + result(T.p2, asc.slice(0, 3), counts);
+        if (desc.length > 3 && counts.get(desc[2]) === counts.get(desc[3])) {
+          html += '<p class="msg err">' + fmt(T.tie, { c: counts.get(desc[2]) }) + "</p>";
+        }
+        if (asc.length > 3 && counts.get(asc[2]) === counts.get(asc[3])) {
+          html += '<p class="msg err">' + fmt(T.tieLow, { c: counts.get(asc[2]) }) + "</p>";
         }
       }
       out.innerHTML = html;
@@ -273,7 +298,63 @@
     run();
   }
 
+
+  /* --- Figure 4 : le tableau trié, lu par l'un ou l'autre bout ---------- */
+
+  function ends(root) {
+    var counts = {};
+    EXAMPLE.forEach(function (id) { counts[id] = (counts[id] || 0) + 1; });
+    var ranked = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; });
+    var stage = $(".stage", root);
+    var html = '<div class="controls" style="margin:0 0 1rem"><button class="btn" data-m="most">' + T.showMost +
+      '</button><button class="btn" data-m="least">' + T.showLeast + "</button></div>" +
+      '<div class="bars"><div class="head"><span>' + T.key + "</span><span>" + T.count + "</span><span>" + T.bar + "</span></div>";
+    ranked.forEach(function (id) {
+      html += '<div class="row"><span class="k">' + id + '</span><span class="c">' + counts[id] +
+        '</span><span class="track"><span class="fill" style="width:' + (counts[id] / 6 * 100) + '%"></span></span></div>';
+    });
+    stage.innerHTML = html + '</div><div class="equation"></div>';
+    var rows = stage.querySelectorAll(".row"), eq = $(".equation", stage);
+
+    function show(mode) {
+      var n = rows.length;
+      rows.forEach(function (r, i) {
+        var picked = mode === "most" ? i < 3 : i >= n - 3;
+        r.className = "row " + (picked ? (mode === "most" ? "top" : "low") : "dim");
+      });
+      var ids = mode === "most" ? ranked.slice(0, 3) : ranked.slice(n - 3).reverse();
+      eq.innerHTML = ids.join(" × ") + ' = <span class="res">' +
+        nf.format(ids.reduce(function (p, x) { return p * Number(x); }, 1)) + "</span>";
+      stage.querySelectorAll("[data-m]").forEach(function (b) {
+        b.classList.toggle("primary", b.dataset.m === mode);
+        b.setAttribute("aria-pressed", b.dataset.m === mode);
+      });
+    }
+    stage.querySelectorAll("[data-m]").forEach(function (b) {
+      b.addEventListener("click", function () { show(b.dataset.m); });
+    });
+    show("least");
+  }
+
+  /* --- Figure 5 : nombre d'identifiants pour chaque compte -------------- */
+
+  function distribution(root) {
+    // Statistiques agrégées d'une entrée réelle : compte -> nombre d'identifiants ayant ce compte.
+    var DIST = [[1, 2], [2, 1], [3, 162], [4, 172], [5, 160], [6, 2], [7, 1]];
+    var max = 172;
+    var html = '<div class="bars"><div class="head"><span>' + T.countCol + "</span><span>" + T.idsCol +
+      "</span><span></span></div>";
+    DIST.forEach(function (d) {
+      var cls = d[0] <= 2 ? " low" : d[0] >= 6 ? " top" : "";
+      html += '<div class="row' + cls + '"><span class="k">' + d[0] + '</span><span class="c">' + d[1] +
+        '</span><span class="track"><span class="fill" style="width:' + Math.max(0.8, d[1] / max * 100) + '%"></span></span></div>';
+    });
+    $(".stage", root).innerHTML = html + "</div>";
+  }
+
   var f1 = document.getElementById("fig-tally"); if (f1) tally(f1);
   var f2 = document.getElementById("fig-cost"); if (f2) cost(f2);
   var f3 = document.getElementById("fig-try"); if (f3) tryIt(f3);
+  var f4 = document.getElementById("fig-ends"); if (f4) ends(f4);
+  var f5 = document.getElementById("fig-dist"); if (f5) distribution(f5);
 })();

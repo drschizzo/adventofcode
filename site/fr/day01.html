@@ -17,8 +17,8 @@
     <p class="eyebrow">Jour 1 · 1<sup>er</sup> décembre 2026</p>
     <h1>La remise poussiéreuse</h1>
     <p class="original">Titre original : « Dusty Shed »</p>
-    <p class="lead">Trouver, dans une longue liste, les trois valeurs qui reviennent le plus souvent. Le problème est simple, mais il permet d'introduire une structure que l'on retrouvera presque tous les jours : le dictionnaire.</p>
-    <ul class="tags"><li>dictionnaire</li><li>comptage</li><li>tri avec clé</li><li>complexité</li></ul>
+    <p class="lead">Trouver, dans une longue liste, les trois valeurs qui reviennent le plus souvent, puis les trois qui reviennent le moins souvent. Le problème est simple, mais il permet d'introduire une structure que l'on retrouvera presque tous les jours : le dictionnaire.</p>
+    <ul class="tags"><li>dictionnaire</li><li>comptage</li><li>tri avec clé</li><li>paramétrer une fonction</li><li>complexité</li></ul>
   </section>
 
   <div class="layout">
@@ -96,8 +96,61 @@ top3 = ranked[:3]
       <p>Trier tous les identifiants alors qu'on n'en veut que trois peut sembler excessif, et c'est vrai en principe : il existe des méthodes qui sélectionnent les plus grands éléments sans tout trier (<code>heapq.nlargest</code>, dans la bibliothèque standard, en est une). Mais le tri ne porte que sur les <var>k</var> identifiants distincts, et non sur les <var>n</var> lignes de la liste. Le gain serait imperceptible ; on privilégie la lisibilité.</p>
       <p>Le produit final s'obtient avec une simple boucle (ou avec <code>math.prod</code>).</p>
 
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : les trois moins fréquents</h2>
+      <p>La seconde partie de l'énigme demande l'inverse de la première : trouver les trois identifiants qui apparaissent le <em>moins</em> souvent, et donner leur produit. Sur l'exemple, ce sont 55 (1 occurrence), 45 (2) et 78 (3) :</p>
+      <div class="equation">55 × 45 × 78 = <span class="res">193 050</span></div>
+
+      <h3>Le même tableau, lu par l'autre bout</h3>
+      <p>L'étape la plus coûteuse, le comptage, ne change pas. Le dictionnaire construit dans la figure&nbsp;1 contient déjà toute l'information nécessaire ; seule la sélection diffère. Une fois les identifiants triés par compte, les trois plus fréquents se trouvent à une extrémité de la liste triée, et les trois moins fréquents à l'autre. La figure&nbsp;4 montre les deux lectures du même tableau.</p>
+
+      <figure class="figure" id="fig-ends">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Le tableau de l'exemple, trié par compte décroissant. La partie&nbsp;1 retient les trois premières lignes, la partie&nbsp;2 les trois dernières.</figcaption>
+      </figure>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>Une première idée serait de copier la fonction de la partie&nbsp;1, de la renommer et d'en retirer <code>reverse=True</code>. On obtiendrait deux fonctions identiques à un argument près. Le défaut de cette duplication apparaît dès qu'il faut modifier le code : la vérification des égalités, par exemple, devrait être corrigée deux fois, et rien ne garantit qu'on n'en oubliera pas une.</p>
+      <p>Il est préférable de faire de cette unique différence un paramètre de la fonction :</p>
+<pre><code class="language-python">
+def select_by_count(counts, k, most_frequent):
+    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=most_frequent)
+    if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
+        raise ValueError(f"tie at rank {k}: the selection is ambiguous")
+    return ranked[:k]
+</code></pre>
+      <p>Le paramètre <code>most_frequent</code> est transmis tel quel à <code>reverse</code>. Avec <code>True</code>, le tri place les plus grands comptes en tête ; avec <code>False</code>, il place les plus petits en tête. Dans les deux cas, on garde les <var>k</var> premiers éléments, et la vérification des égalités s'applique sans changement.</p>
+      <p>Les deux parties ne diffèrent plus alors que par un mot :</p>
+<pre><code class="language-python">
+def part1(ids):
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=True))
+
+
+def part2(ids):
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=False))
+</code></pre>
+      <p>Le calcul du produit, nécessaire aux deux parties, a été placé dans une petite fonction <code>product</code>.</p>
+      <div class="note">
+        <span class="label">Argument nommé</span>
+        <p>On écrit <code>most_frequent=False</code> plutôt qu'un simple <code>False</code>. Le résultat est le même, mais l'appel se comprend sans avoir à relire la définition de la fonction.</p>
+      </div>
+
+      <h3>Les identifiants absents</h3>
+      <p>Une question mérite d'être posée : un identifiant qui n'apparaît jamais dans la liste n'est-il pas, en un sens, encore moins fréquent que les autres&nbsp;? Le dictionnaire ne peut pas le savoir. Il ne contient que les identifiants rencontrés pendant la lecture ; un identifiant absent n'y a pas d'entrée du tout, et non une entrée avec un compte de zéro.</p>
+      <p>C'est ici l'interprétation correcte : l'énoncé parle des identifiants présents « dans la liste », c'est-à-dire des types de conteneurs qui existent réellement dans l'entrepôt. Mais la distinction entre une clé absente et un compte nul est à garder en tête : dans d'autres problèmes, elle change la réponse.</p>
+
+      <h3>La forme de la distribution</h3>
+      <p>La partie&nbsp;2 rend la vérification des égalités plus importante qu'il n'y paraît. Dans une liste quelconque, il est courant que plusieurs identifiants n'apparaissent qu'une seule fois ; il serait alors impossible de désigner « les trois moins fréquents ».</p>
+      <p>Pour savoir si ce risque existe, on peut regarder le problème sous un autre angle : non plus « combien de fois chaque identifiant apparaît-il&nbsp;? », mais « combien d'identifiants apparaissent une fois, deux fois, trois fois&nbsp;? ». La figure&nbsp;5 présente ce décompte pour l'entrée utilisée lors de l'écriture de cette page : environ 2&nbsp;000 lignes et 500 identifiants distincts.</p>
+
+      <figure class="figure" id="fig-dist">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> Nombre d'identifiants pour chaque valeur de compte, sur une entrée réelle. Les barres des comptes 1, 2, 6 et 7 sont si courtes qu'elles sont à peine visibles : elles ne concernent que trois identifiants de chaque côté.</figcaption>
+      </figure>
+
+      <p>La quasi-totalité des identifiants apparaît 3, 4 ou 5 fois. De chaque côté de cette zone, on ne trouve que trois identifiants : leurs comptes sont 1, 1 et 2 d'un côté, 6, 6 et 7 de l'autre. Le quatrième identifiant le moins fréquent apparaît 3 fois, contre 2 pour le troisième ; le quatrième le plus fréquent apparaît 5 fois, contre 6 pour le troisième. Il n'y a donc pas d'égalité à la frontière, et les deux sélections sont bien définies. Les deux identifiants qui partagent le compte 1 ne posent pas de problème : ils font tous les deux partie de la sélection, et l'ordre entre eux ne change pas le produit. La structure de cette distribution laisse penser que l'entrée a été construite ainsi volontairement, pour que la question ait une réponse unique.</p>
+
       <h2 id="code">Le code complet</h2>
-      <p>Voici la solution entière, telle qu'elle figure dans le dépôt. On y retrouve les trois étapes de l'énoncé, chacune dans sa propre fonction, ainsi qu'une vérification supplémentaire expliquée dans la section <a href="#cas-limites">Cas limites</a>.</p>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt. On y retrouve les étapes des deux parties, chacune dans sa propre fonction, ainsi qu'une vérification supplémentaire expliquée dans la section <a href="#cas-limites">Cas limites</a>.</p>
       <div class="code-file">days/day01/solution.py</div>
 <!-- code:days/day01/solution.py -->
 <pre><code class="language-python">
@@ -120,20 +173,28 @@ def count_occurrences(ids):
     return counts
 
 
-def most_common(counts, k):
-    """Return the k most frequent IDs, most frequent first."""
-    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=True)
+def select_by_count(counts, k, most_frequent):
+    """Return the k most frequent IDs (or the k least frequent ones)."""
+    ranked = sorted(counts, key=lambda id_: counts[id_], reverse=most_frequent)
     # If the k-th and (k+1)-th IDs share the same count, the answer is ambiguous.
     if len(ranked) &gt; k and counts[ranked[k - 1]] == counts[ranked[k]]:
         raise ValueError(f"tie at rank {k}: the selection is ambiguous")
     return ranked[:k]
 
 
+def product(values):
+    result = 1
+    for value in values:
+        result *= value
+    return result
+
+
 def part1(ids):
-    product = 1
-    for id_ in most_common(count_occurrences(ids), 3):
-        product *= id_
-    return product
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=True))
+
+
+def part2(ids):
+    return product(select_by_count(count_occurrences(ids), 3, most_frequent=False))
 
 
 if __name__ == "__main__":
@@ -141,9 +202,10 @@ if __name__ == "__main__":
     path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
     ids = parse(path.read_text())
     print("Part 1:", part1(ids))
+    print("Part 2:", part2(ids))
 </code></pre>
 <!-- /code -->
-      <p>Pour l'exécuter sur sa propre entrée, placée dans <code>inputs/day01.txt</code> :</p>
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day01.txt</code> :</p>
 <pre><code>python3 days/day01/solution.py</code></pre>
 
       <h2 id="cout">Coût de la solution</h2>
@@ -166,7 +228,7 @@ if __name__ == "__main__":
       <h2 id="cas-limites">Cas limites</h2>
       <h3>Les égalités</h3>
       <p>L'énoncé suppose implicitement que « les trois identifiants les plus fréquents » sont bien définis. Imaginons pourtant que le troisième et le quatrième identifiants aient tous deux 4 occurrences : lequel retenir&nbsp;?</p>
-      <p>La fonction <code>sorted</code> ne trancherait pas de manière significative. Son tri est <em>stable</em> : deux éléments de même compte restent dans l'ordre où ils se trouvaient, ici l'ordre de première apparition dans la liste. Le résultat dépendrait donc d'un détail sans rapport avec la question. Plutôt que de renvoyer silencieusement une réponse arbitraire, <code>most_common</code> vérifie ce cas et signale l'ambiguïté :</p>
+      <p>La fonction <code>sorted</code> ne trancherait pas de manière significative. Son tri est <em>stable</em> : deux éléments de même compte restent dans l'ordre où ils se trouvaient, ici l'ordre de première apparition dans la liste. Le résultat dépendrait donc d'un détail sans rapport avec la question. Plutôt que de renvoyer silencieusement une réponse arbitraire, <code>select_by_count</code> vérifie ce cas et signale l'ambiguïté :</p>
 <pre><code class="language-python">
 if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
     raise ValueError(f"tie at rank {k}: the selection is ambiguous")
@@ -178,19 +240,17 @@ if len(ranked) > k and counts[ranked[k - 1]] == counts[ranked[k]]:
       <p>La lecture utilise <code>text.split()</code>, qui découpe le texte sur n'importe quelle suite d'espaces ou de retours à la ligne. Une ligne vide en fin de fichier, fréquente dans les entrées téléchargées, est donc ignorée sans traitement particulier.</p>
 
       <h2 id="essayer">Essayer avec vos données</h2>
-      <p>Vous pouvez coller ici votre propre entrée, ou modifier l'exemple pour observer l'effet d'une égalité. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée.</p>
+      <p>Vous pouvez coller ici votre propre entrée, ou modifier l'exemple pour observer l'effet d'une égalité à l'un ou l'autre bout du classement. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée.</p>
       <figure class="figure" id="fig-try">
         <div class="stage"></div>
-        <figcaption><b>Figure 3.</b> Comptage, tri et produit appliqués à la liste ci-dessus. Les trois identifiants retenus sont mis en évidence.</figcaption>
+        <figcaption><b>Figure 3.</b> Comptage, tri et produits des deux parties appliqués à la liste ci-dessus. Les identifiants retenus sont mis en évidence.</figcaption>
       </figure>
-
-      <h2 id="partie-2">Partie 2</h2>
-      <p class="muted">La seconde partie de l'énigme sera expliquée ici une fois débloquée.</p>
 
       <h2 id="exercices">Pour aller plus loin</h2>
       <ol>
-        <li><strong>Égalités.</strong> Modifiez <code>most_common</code> pour qu'en cas d'égalité à la frontière, elle renvoie toutes les sélections possibles au lieu de lever une erreur. Combien de produits différents peut-on alors obtenir&nbsp;?</li>
-        <li><strong>Bibliothèque standard.</strong> Réécrivez <code>part1</code> en une ou deux lignes avec <code>collections.Counter</code> et <code>math.prod</code>. Vérifiez que le test sur l'exemple passe toujours.</li>
+        <li><strong>Égalités.</strong> Modifiez <code>select_by_count</code> pour qu'en cas d'égalité à la frontière, elle renvoie toutes les sélections possibles au lieu de lever une erreur. Combien de produits différents peut-on alors obtenir&nbsp;?</li>
+        <li><strong>Bibliothèque standard.</strong> Réécrivez <code>part1</code> et <code>part2</code> avec <code>collections.Counter</code> et <code>math.prod</code>. Vérifiez que les tests sur l'exemple passent toujours.</li>
+        <li><strong>Un seul tri.</strong> Les deux parties comptent et trient la liste chacune de leur côté. Écrivez une fonction qui calcule les deux réponses avec un seul comptage et un seul tri.</li>
         <li><strong>Mesurer.</strong> Avec le module <code>time</code>, mesurez les deux approches sur une liste aléatoire de 100&nbsp;000 identifiants, en faisant varier le nombre d'identifiants distincts (10, 1&nbsp;000, 100&nbsp;000). Les écarts observés correspondent-ils à ceux de la figure&nbsp;2&nbsp;?</li>
         <li><strong>Sans tri.</strong> Écrivez une fonction qui trouve les trois plus fréquents en un seul parcours du dictionnaire, en conservant uniquement les trois meilleurs candidats rencontrés jusque-là. Quel est son coût&nbsp;?</li>
       </ol>

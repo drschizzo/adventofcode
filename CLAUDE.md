@@ -29,11 +29,11 @@ Toutes les pages suivent le même plan, pour que la navigation reste cohérente 
 1. **L'énoncé en bref** — reformulation courte du problème, sans recopier l'énoncé.
 2. **Comprendre sur l'exemple** — exploration de l'exemple de l'énoncé, idéalement avec un schéma interactif.
 3. **Construire la solution** — une ou plusieurs sections qui partent de l'idée la plus simple et l'améliorent.
-4. **Le code complet** — identique au fichier `solution.py` du jour.
-5. **Coût de la solution** — complexité en temps et en mémoire, expliquée simplement.
-6. **Cas limites** — ce qui pourrait mal se passer et comment le code le gère.
-7. **Essayer avec ses propres données** — quand c'est possible, un outil qui exécute l'algorithme dans le navigateur (localement, rien n'est envoyé).
-8. **Partie 2** — même démarche une fois la seconde énigme débloquée.
+4. **Partie 2** — même démarche une fois la seconde énigme débloquée, en montrant comment la solution de la partie 1 évolue (généraliser plutôt que dupliquer). Avant le déblocage, une section courte l'annonce.
+5. **Le code complet** — identique au fichier `solution.py` du jour (les deux parties).
+6. **Coût de la solution** — complexité en temps et en mémoire, expliquée simplement.
+7. **Cas limites** — ce qui pourrait mal se passer et comment le code le gère.
+8. **Essayer avec ses propres données** — quand c'est possible, un outil qui exécute l'algorithme dans le navigateur (localement, rien n'est envoyé).
 9. **Pour aller plus loin** — quelques exercices, à la manière des « Exercises » de Shiffman.
 
 ## Organisation du dépôt
@@ -59,7 +59,8 @@ site/                      site statique des explications (aucune étape de buil
 
 - **Langage :** Python 3, sans dépendance externe. Le code (noms, commentaires, messages) est écrit en anglais, car le même fichier est affiché dans les pages française et anglaise. Lancer une solution : `python3 days/day01/solution.py` (lit `inputs/day01.txt`) ou `python3 days/day01/solution.py chemin/vers/fichier`.
 - **Tests :** `python3 -m unittest discover -s days -t . -p 'test_*.py'` (depuis la racine du dépôt).
-- **Entrées personnelles :** l'Advent of Code demande de ne pas les publier. Elles restent dans `inputs/`, ignoré par git.
+- **Entrées personnelles :** l'Advent of Code demande de ne pas les publier. Elles restent dans `inputs/`, ignoré par git. Une page peut en revanche présenter des statistiques agrégées (nombre de lignes, distribution des valeurs) quand elles éclairent le problème.
+- **Étoiles :** mettre à jour `stars` dans `site/assets/days.js` à chaque partie résolue.
 - **Le code affiché dans la page** doit rester identique à `solution.py`. Il est inséré automatiquement entre les marqueurs `<!-- code:days/dayNN/solution.py -->` et `<!-- /code -->` par `python3 tools/embed_code.py` : relancer ce script après chaque modification d'une solution.
 - **Site :** HTML/CSS/JS statique, sans framework ni dépendance réseau obligatoire. Prévisualisation : `python3 -m http.server 8026 --bind 127.0.0.1 --directory site` (ou le serveur « site » de `.claude/launch.json`).
 - **Publication :** le site est publié sur GitHub Pages (https://drschizzo.github.io/adventofcode/) par `.github/workflows/pages.yml` à chaque push sur `main`. Le workflow lance les tests et vérifie que le code affiché dans les pages correspond aux fichiers `solution.py`.

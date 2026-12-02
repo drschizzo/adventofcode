@@ -8,11 +8,11 @@ window.AOC = {
   days: [
     {
       day: 1,
-      stars: 1,
+      stars: 2,
       title: { fr: "La remise poussiéreuse", en: "Dusty Shed" },
       summary: {
-        fr: "Compter des occurrences et retenir les plus fréquentes, à l'aide d'un dictionnaire.",
-        en: "Counting occurrences and keeping the most frequent ones, with a dictionary.",
+        fr: "Compter des occurrences avec un dictionnaire, puis retenir les plus fréquentes et les moins fréquentes.",
+        en: "Counting occurrences with a dictionary, then keeping the most and the least frequent ones.",
       },
     },
   ],
