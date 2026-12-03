@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 3 · Foggy Forest — Advent of Code 2026</title>
+  <meta name="description" content="Counting squares whose four corners are trees, first grid-aligned, then rotated: a step-by-step explanation of the day 3 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="3">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 3 · December 3, 2026</p>
+    <h1>Foggy Forest</h1>
+    <p class="lead">On a map of a forest, we have to count the squares whose four corners are trees. We could try every position and every size; we can also start from the trees themselves, by noticing that a square is entirely determined by one of its sides. Applied first to squares aligned with the grid, this idea carries over with little effort to the rotated squares of the second part: all it takes is knowing how to turn a side by a quarter turn.</p>
+    <ul class="tags"><li>grid</li><li>coordinates</li><li>enumerating pairs</li><li>sets</li><li>generators</li><li>quarter-turn rotation</li><li>complexity</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="statement">The puzzle in brief</h2>
+      <p>The Elves want to know whether a forest is natural or planted. In a planted forest, trees are spaced fairly evenly, and that regularity leaves a trace: groups of four trees that form a square.</p>
+      <p>The puzzle input is a map: a grid of characters in which <code>#</code> stands for a tree and <code>.</code> for bare ground. We must count how many times four trees sit exactly on the four corners of a square whose sides follow the rows and columns of the grid. Cells inside the square or along its sides do not matter: only the corners do.</p>
+      <p>A cell is identified by two numbers, its <strong>row</strong> and its <strong>column</strong>, both counted from 0 starting at the top-left corner. Rows increase downwards. We write a position as (<var>row</var>, <var>column</var>), in that order, which is also the order of the Python access <code>rows[r][c]</code>.</p>
+
+      <h2 id="example">Working through the example</h2>
+      <p>The puzzle gives ten small maps, each with the number of squares it contains. Figure&nbsp;1 reproduces them. For each map, you can show all the squares at once or one at a time.</p>
+
+      <figure class="figure" id="fig-maps">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The maps of part&nbsp;1. Trees are the green discs; row and column numbers are in the margin. Each button in the list names a square by two of its corners, A and B, which are explained further down.</figcaption>
+      </figure>
+
+      <p>These examples settle a few points the puzzle does not spell out.</p>
+      <ul>
+        <li><strong>The smallest size is 1.</strong> Four neighbouring trees (map&nbsp;3) form a square of side 1: its corners are adjacent cells.</li>
+        <li><strong>Squares may overlap and share corners.</strong> Map&nbsp;9 contains four small squares and a large one whose corners also belong to the small ones. They are counted separately, giving 5.</li>
+        <li><strong>Tilted squares do not count.</strong> On map&nbsp;4, several groups of four trees form squares, but only one of them has horizontal and vertical sides. The checkbox shows the others: they will be the subject of part&nbsp;2.</li>
+      </ul>
+      <p>Map&nbsp;10, covered with trees, gives an idea of how many squares are possible: 30 on a 5&nbsp;×&nbsp;5 grid. We will come back to it to check the solution.</p>
+
+      <h2 id="brute-force" data-toc="A first idea">A first idea: try every square</h2>
+      <p>A grid-aligned square is fully described by three numbers: the row <var>top</var> and column <var>left</var> of its top-left corner, and its <var>size</var>, the length of its side. Its four corners are then:</p>
+      <div class="equation">(top, left) · (top, left + size) · (top + size, left) · (top + size, left + size)</div>
+      <p>The most direct method is to try every possible triple and count those whose four corners are trees. The size ranges from 1 up to the largest value that keeps the square inside the map:</p>
+<pre><code class="language-python">
+def count_squares_brute_force(rows):
+    height, width = len(rows), len(rows[0])
+    count = 0
+    for top in range(height):
+        for left in range(width):
+            for size in range(1, min(height - top, width - left)):
+                bottom, right = top + size, left + size
+                if (rows[top][left] == "#" and rows[top][right] == "#"
+                        and rows[bottom][left] == "#" and rows[bottom][right] == "#"):
+                    count += 1
+    return count
+</code></pre>
+      <p>This function is correct, and the tests use it as a reference. But it examines many squares for nothing. On an <var>n</var>&nbsp;×&nbsp;<var>n</var> map, a square of size <var>k</var> can be placed in (<var>n</var>&nbsp;−&nbsp;<var>k</var>)² positions, which makes</p>
+      <div class="equation">(n − 1)² + (n − 2)² + … + 1² = (n − 1) · n · (2n − 1) / 6</div>
+      <p>candidate squares in total, roughly <var>n</var>³/3. The input used to write this page is 141&nbsp;×&nbsp;141, which gives 924,490 candidates. Yet only 7&nbsp;% of its cells are trees. In the vast majority of cases, the very first test, <code>rows[top][left] == "#"</code>, already fails. Python's <code>and</code> operator then stops without evaluating the rest, which limits the damage, but the loop still visits every candidate.</p>
+
+      <h2 id="pairs" data-toc="Starting from the trees">Starting from the trees rather than the cells</h2>
+      <p>Instead of scanning every cell in the hope of finding trees, we can start from the trees. A grid-aligned square has a <strong>top side</strong>, joining two trees on the same row. Conversely, two trees on the same row, in columns <var>c</var><sub>1</sub>&nbsp;&lt;&nbsp;<var>c</var><sub>2</sub>, determine a single candidate square: its size must be <var>c</var><sub>2</sub>&nbsp;−&nbsp;<var>c</var><sub>1</sub>, and its two other corners lie that many rows below. Only two cells are left to check instead of four.</p>
+      <p>Every square has exactly one top side. By examining every pair of trees on the same row, we therefore find each square exactly once: nothing is missed and nothing is counted twice.</p>
+
+      <h3>The list of trees</h3>
+      <p>We start by recording the position of every tree:</p>
+<pre><code class="language-python">
+def tree_positions(rows):
+    return [(r, c) for r, row in enumerate(rows) for c, cell in enumerate(row) if cell == TREE]
+</code></pre>
+      <p>This is a <strong>list comprehension</strong>: it builds a list by going through the rows, then through the cells of each row, and keeps only the trees. <code>enumerate</code> yields both the index and the item, here the row number <code>r</code> and the string <code>row</code>. Since rows are visited from top to bottom and cells from left to right, the resulting list is sorted by row, then by column: reading order. We will rely on that property.</p>
+
+      <h3>Telling quickly whether a cell holds a tree</h3>
+      <p>To check the bottom corners, we could read <code>rows[r][c]</code>. We prefer to store the tree positions in a <strong>set</strong>: a collection without duplicates that answers the question “is this item present?” in a time that, on average, does not depend on the number of items. Like the dictionary of <a href="day01.html">day&nbsp;1</a>, it is a hash table, but one that stores only keys, with no associated value.</p>
+      <p>The set has another advantage, more important here: a position outside the map is simply not in it. With <code>rows[r][c]</code>, we would have to check that <var>r</var> and <var>c</var> are within bounds ourselves. Forgetting to do so would be all the harder to notice because in Python a negative index raises no error: <code>rows[-1]</code> is the last row. This detail will matter in part&nbsp;2, where corners can fall to the left of the map.</p>
+
+      <h3>Going through the pairs</h3>
+<pre><code class="language-python">
+def squares(rows):
+    trees = tree_positions(rows)
+    present = set(trees)
+    for i, (r1, c1) in enumerate(trees):
+        for j in range(i + 1, len(trees)):
+            r2, c2 = trees[j]
+            if r2 &gt; r1:
+                break
+            size = c2 - c1
+            if (r1 + size, c1) in present and (r2 + size, c2) in present:
+                yield (r1, c1), (r2, c2), (r2 + size, c2), (r1 + size, c1)
+</code></pre>
+      <p>For each tree A, at position (<code>r1</code>, <code>c1</code>), the inner loop examines the trees B that follow it in the list. Starting at <code>i + 1</code> avoids looking at the same pair twice, or pairing a tree with itself. The following trees are first those on the same row, further right; as soon as we reach a tree on a lower row, all the remaining ones are lower too, since the list is sorted. The <code>break</code> statement then ends the inner loop, and we move on to the next tree A.</p>
+      <p>The <code>yield</code> keyword makes <code>squares</code> a <strong>generator</strong>: instead of building a list of every square and returning it at the end, the function hands the squares over one at a time, as it finds them. The caller decides what to do with them. For part&nbsp;1, we just count them:</p>
+<pre><code class="language-python">
+def part1(rows):
+    return sum(1 for _ in squares(rows))
+</code></pre>
+      <p>The expression <code>sum(1 for _ in …)</code> adds 1 for every square produced. The name <code>_</code> is a convention for a variable whose value is not used. The tests, on the other hand, use the returned corners to check that the right squares were found, and the figures on this page use them for drawing.</p>
+      <p>Figure&nbsp;2 runs this algorithm. Trees A and B form the top side (green line); the dotted lines go down to the two cells to check, circled in red if they hold a tree.</p>
+
+      <figure class="figure wide" id="fig-search">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Searching by pairs of trees, part&nbsp;1. Each step examines one pair (A, B) on the same row. Squares already found stay on screen in a lighter shade. The line of code shows the values computed by the solution.</figcaption>
+      </figure>
+
+      <h2 id="part-2" data-toc="Part 2">Part 2: rotated squares</h2>
+      <p>The planting rules turn out not to require grid-aligned squares after all. We must now count every square whose four corners are trees, at any orientation. The corners are still grid cells; only the sides may be slanted.</p>
+
+      <figure class="figure" id="fig-maps2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> The maps of part&nbsp;2. Grid-aligned squares are drawn in red, rotated squares in grey. On map&nbsp;7, already seen in part&nbsp;1, the aligned square is joined by four rotated ones.</figcaption>
+      </figure>
+
+      <p>The method of part&nbsp;1 rested on one idea: a side is enough to determine the square. That is still true for a rotated square. What changes is how we compute the two other corners, and how we make sure each square is counted only once.</p>
+
+      <h3>A side and its quarter turn</h3>
+      <p>Let us describe the side from A to B by the move it represents: <var>dr</var> rows down and <var>dc</var> columns to the right. We write this move (<var>dr</var>, <var>dc</var>); it is a <strong>vector</strong>. For a top side in part&nbsp;1, <var>dr</var> is 0 and <var>dc</var> is the size of the square.</p>
+      <p>Going round the square clockwise, we move from A to B, then from B to C. Side B&nbsp;→&nbsp;C has the same length as A&nbsp;→&nbsp;B and is perpendicular to it: it is A&nbsp;→&nbsp;B turned by a quarter turn. On a map where rows increase downwards, this quarter turn changes a step to the right, (0,&nbsp;1), into a step down, (1,&nbsp;0), and a step down into a step to the left, (0,&nbsp;−1). Any move is therefore transformed by the rule</p>
+      <div class="equation">(dr, dc) &nbsp;⟶&nbsp; (dc, −dr)</div>
+      <p>The two other corners follow: C is B moved by (<var>dc</var>, −<var>dr</var>), and D is A moved by the same amount, since side A&nbsp;→&nbsp;D is parallel to B&nbsp;→&nbsp;C. With <var>dr</var>&nbsp;=&nbsp;0 we get back the computation of part&nbsp;1: the two bottom corners, <var>dc</var> rows below.</p>
+      <p>Figure&nbsp;4 shows this computation. The square sits inside a grid-aligned box of side <var>k</var>&nbsp;=&nbsp;<var>dr</var>&nbsp;+&nbsp;<var>dc</var>; the <var>dr</var> slider moves corner A along the top edge of that box.</p>
+
+      <figure class="figure" id="fig-turn">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Side A&nbsp;→&nbsp;B (green) and its quarter turn (dotted), which leads from B to C and from A to D. The other squares inscribed in the same box are drawn as grey dashed lines.</figcaption>
+      </figure>
+
+      <h3>Counting each square only once</h3>
+      <p>If we applied this computation to every pair of trees, in both directions, each square would be found several times: once per side, and even twice per side if each pair is taken both ways. In part&nbsp;1, the problem was solved by looking only at the top side, taken from left to right. We need an equivalent rule for rotated squares.</p>
+      <p>Let us walk round a square clockwise. We meet four sides, each the quarter turn of the previous one: (<var>dr</var>, <var>dc</var>), (<var>dc</var>, −<var>dr</var>), (−<var>dr</var>, −<var>dc</var>) and (−<var>dc</var>, <var>dr</var>). Among these four vectors, <strong>exactly one</strong> goes right without going up, that is, satisfies <var>dc</var>&nbsp;≥&nbsp;1 and <var>dr</var>&nbsp;≥&nbsp;0. Indeed, these two conditions split the possible directions into four quarters, which the quarter turn maps onto one another; the four sides therefore land in four different quarters. We keep only the pair (A, B) whose side falls into that particular quarter.</p>
+      <p>This rule fits the sorted list of trees nicely. If B comes after A in the list, it is on the same row or lower: <var>dr</var>&nbsp;≥&nbsp;0 comes for free. We only need to check that B is strictly to the right of A, <var>dc</var>&nbsp;≥&nbsp;1, and set the pair aside otherwise. For a grid-aligned square, the side we keep is the top side, taken from left to right: part&nbsp;1 is exactly the case <var>dr</var>&nbsp;=&nbsp;0.</p>
+
+      <h3>Generalising rather than duplicating</h3>
+      <p>The two parts therefore differ only in the pairs they examine: those on the same row, or all of them. A single function is enough, with a <code>rotated</code> parameter:</p>
+<pre><code class="language-python">
+def squares(rows, rotated=False):
+    trees = tree_positions(rows)
+    present = set(trees)
+    for i, (r1, c1) in enumerate(trees):
+        for j in range(i + 1, len(trees)):
+            r2, c2 = trees[j]
+            dr, dc = r2 - r1, c2 - c1
+            if dr &gt; 0 and not rotated:
+                break
+            if dc &lt; 1:
+                continue
+            c = (r2 + dc, c2 - dr)
+            d = (r1 + dc, c1 - dr)
+            if c in present and d in present:
+                yield (r1, c1), (r2, c2), c, d
+</code></pre>
+      <p>Without <code>rotated</code>, the loop stops as soon as B moves to another row, as before. With <code>rotated</code>, it runs to the end of the list, and <code>continue</code> sets aside the trees B that are not to the right of A: those in the same column or further left, on a lower row. Corner D may then fall outside the map, for instance in a negative column; the set <code>present</code> simply answers that there is no tree there.</p>
+<pre><code class="language-python">
+def part2(rows):
+    return sum(1 for _ in squares(rows, rotated=True))
+</code></pre>
+      <p>Figure&nbsp;5 runs this version. The pairs set aside are counted but not shown one by one: there are many of them, about half of the total.</p>
+
+      <figure class="figure wide" id="fig-search2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> Searching by pairs of trees, part&nbsp;2. Side A&nbsp;→&nbsp;B (green) may now be slanted; C and D come from the quarter turn. The “To the next square” button moves forward to the next pair that forms a square.</figcaption>
+      </figure>
+
+      <h3>A check: the full forest</h3>
+      <p>The last map of the puzzle is a 7&nbsp;×&nbsp;7 grid entirely covered with trees, and it contains 196 squares. This number can be found by an independent argument, which makes a useful test.</p>
+      <p>Figure&nbsp;4 hinted at it: a square with side (<var>dr</var>, <var>dc</var>) fits exactly inside a grid-aligned box of side <var>k</var>&nbsp;=&nbsp;<var>dr</var>&nbsp;+&nbsp;<var>dc</var>, with its corners touching all four edges of the box. Conversely, a box of side <var>k</var> holds <var>k</var> such squares, one for each value of <var>dr</var> from 0 to <var>k</var>&nbsp;−&nbsp;1; the one with <var>dr</var>&nbsp;=&nbsp;0 is the box itself. On a full <var>n</var>&nbsp;×&nbsp;<var>n</var> grid there are (<var>n</var>&nbsp;−&nbsp;<var>k</var>)² boxes of side <var>k</var>, hence:</p>
+      <div class="equation">part 1: Σ (n − k)² &nbsp;·&nbsp; part 2: Σ k · (n − k)² &nbsp;&nbsp;(k from 1 to n − 1)</div>
+      <p>For <var>n</var>&nbsp;=&nbsp;5, this gives 16&nbsp;+&nbsp;9&nbsp;+&nbsp;4&nbsp;+&nbsp;1&nbsp;=&nbsp;30 for part&nbsp;1 and 16&nbsp;+&nbsp;18&nbsp;+&nbsp;12&nbsp;+&nbsp;4&nbsp;=&nbsp;50 for part&nbsp;2. For <var>n</var>&nbsp;=&nbsp;7, the second formula gives 36&nbsp;+&nbsp;50&nbsp;+&nbsp;48&nbsp;+&nbsp;36&nbsp;+&nbsp;20&nbsp;+&nbsp;6&nbsp;=&nbsp;196, the number stated in the puzzle. One of the tests compares both formulas with the solution on full grids of side 1 to 8.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution, as it appears in the repository, with both parts. The <code>parse</code> function splits the input into rows and checks that they all have the same length and contain only <code>#</code> and <code>.</code> (see <a href="#edge-cases">Edge cases</a>).</p>
+      <div class="code-file">days/day03/solution.py</div>
+<!-- code:days/day03/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 3: Foggy Forest."""
+
+import sys
+from pathlib import Path
+
+TREE = "#"
+
+
+def parse(text):
+    """Turn the map into a list of rows of equal length."""
+    rows = text.split()
+    for row in rows:
+        if len(row) != len(rows[0]):
+            raise ValueError("all rows of the map must have the same length")
+        if set(row) - {TREE, "."}:
+            raise ValueError(f"unexpected character in row {row!r}")
+    return rows
+
+
+def tree_positions(rows):
+    """Positions (row, column) of every tree, sorted by row, then by column."""
+    return [(r, c) for r, row in enumerate(rows) for c, cell in enumerate(row) if cell == TREE]
+
+
+def squares(rows, rotated=False):
+    """Yield the four corners of every square whose corners are all trees.
+
+    A square is found from one of its sides, A -&gt; B, the only one that goes
+    right (dc &gt;= 1) and not up (dr &gt;= 0). Turning that side a quarter turn
+    clockwise gives the two other corners. Without `rotated`, only horizontal
+    sides are tried (dr == 0): these are the grid-aligned squares of part 1.
+    """
+    trees = tree_positions(rows)
+    present = set(trees)
+    for i, (r1, c1) in enumerate(trees):
+        for j in range(i + 1, len(trees)):
+            r2, c2 = trees[j]
+            dr, dc = r2 - r1, c2 - c1  # dr &gt;= 0, since the trees are sorted
+            if dr &gt; 0 and not rotated:
+                break  # every following tree is on a lower row
+            if dc &lt; 1:
+                continue  # B must be strictly to the right of A
+            # A quarter turn clockwise changes the side (dr, dc) into (dc, -dr).
+            c = (r2 + dc, c2 - dr)
+            d = (r1 + dc, c1 - dr)
+            if c in present and d in present:
+                yield (r1, c1), (r2, c2), c, d
+
+
+def part1(rows):
+    return sum(1 for _ in squares(rows))
+
+
+def part2(rows):
+    return sum(1 for _ in squares(rows, rotated=True))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day03.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    rows = parse(path.read_text())
+    print("Part 1:", part1(rows))
+    print("Part 2:", part2(rows))
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day03.txt</code>:</p>
+<pre><code>python3 days/day03/solution.py</code></pre>
+
+      <h2 id="cost">Cost of the solution</h2>
+      <p>Let <var>n</var> be the side of the map, assumed square for simplicity, and <var>T</var> the number of trees. The <strong>complexity</strong> of an algorithm describes how its running time grows with the size of the input; we write it <var>O</var>(…), keeping only the dominant term.</p>
+      <ul>
+        <li><strong>Brute force, part 1</strong>: about <var>n</var>³/3 candidate squares, so <var>O</var>(<var>n</var>³).</li>
+        <li><strong>Brute force, part 2</strong>: we would have to try every corner A and every side (<var>dr</var>, <var>dc</var>). By the count for the full forest, that makes Σ&nbsp;<var>k</var>(<var>n</var>&nbsp;−&nbsp;<var>k</var>)² candidates, about <var>n</var>⁴/12: <var>O</var>(<var>n</var>⁴).</li>
+        <li><strong>Pairs of trees, part 2</strong>: each of the <var>T</var>(<var>T</var>&nbsp;−&nbsp;1)/2 pairs takes one computation and at most two set lookups, each of constant cost on average: <var>O</var>(<var>T</var>²).</li>
+        <li><strong>Pairs of trees, part 1</strong>: only pairs on the same row are examined, plus one pair per tree to detect the change of row.</li>
+      </ul>
+      <p>If a proportion <var>p</var> of the cells are trees, <var>T</var> is about <var>p</var><var>n</var>², and the number of pairs about <var>p</var>²<var>n</var>⁴/2. Compared with the <var>n</var>⁴/12 candidates of brute force, the ratio is about 6<var>p</var>². Working with pairs is therefore very worthwhile on a sparse forest, and much less so on a dense one: on the full grid (<var>p</var>&nbsp;=&nbsp;1), it even examines about six times more pairs than there are candidates, because many pairs are set aside or lead to corners outside the map. Figure&nbsp;6 gives the numbers measured on the input used to write this page, where <var>p</var> is about 0.073.</p>
+
+      <figure class="figure" id="fig-cost">
+        <div class="stage"></div>
+        <figcaption><b>Figure 6.</b> Number of cases examined by each method, on a real 141&nbsp;×&nbsp;141 input with 1,442 trees. Each group is drawn on its own scale.</figcaption>
+      </figure>
+
+      <p>In practice, the solution handles both parts of this input in a few hundredths of a second. The part&nbsp;1 brute force takes about a tenth of a second, which is still acceptable; the part&nbsp;2 one, with its 33&nbsp;million candidates, would take several seconds.</p>
+      <p>As for memory, the solution keeps the list of positions and the set <code>present</code>, so space proportional to <var>T</var>. Thanks to the generator, the squares found are never all stored at once.</p>
+
+      <div class="note">
+        <span class="label">A planted forest?</span>
+        <p>The same numbers let us come back to the Elves' question. Had the 1,442 trees been placed at random, independently of each other, each candidate square would have trees on its four corners with probability <var>p</var>⁴. We would then expect on average 924,490&nbsp;×&nbsp;<var>p</var>⁴&nbsp;≈&nbsp;26 grid-aligned squares, and 32,936,190&nbsp;×&nbsp;<var>p</var>⁴&nbsp;≈&nbsp;912 squares in all. The input contains 355 and 1,573. The gap is very clear for aligned squares and more moderate for the others: the trees do not look randomly placed. This is only a hint, and the puzzle does not ask for it.</p>
+      </div>
+
+      <h2 id="edge-cases">Edge cases</h2>
+      <h3>A square of size 0</h3>
+      <p>A single tree is not a square. The inner loop starts at <code>i + 1</code>, so A and B are two different trees, and the condition <var>dc</var>&nbsp;≥&nbsp;1 guarantees a non-zero side.</p>
+      <h3>Corners outside the map</h3>
+      <p>In part&nbsp;2, corner D of a pair may land in a negative column, and C or D below the last row. The solution never reads the grid at those positions: it looks them up in the set <code>present</code>, which only holds real trees. A version reading <code>rows[r][c]</code> would have to check bounds, or a negative index would silently return a cell from the opposite edge.</p>
+      <h3>Rectangles and rhombuses</h3>
+      <p>Four trees on the corners of a rectangle or a rhombus do not form a square. The solution cannot count them, since it builds C and D from A and B by a quarter turn: all four sides have the same length and the angles are right angles by construction.</p>
+      <h3>Overlapping squares</h3>
+      <p>Two squares that share corners or overlap are counted separately, as the examples require. Their kept sides differ, so they are found from different pairs.</p>
+      <h3>Rectangular map, uneven rows</h3>
+      <p>Nothing in the solution assumes a square map. Rows of different lengths, however, would most likely mean a badly copied input; <code>parse</code> detects this and raises a <code>ValueError</code>, as it does for any character other than <code>#</code> and <code>.</code>.</p>
+      <h3>An empty map, or one without trees</h3>
+      <p>The list of trees is empty, the loops never run, and both parts are 0.</p>
+
+      <h2 id="try">Try it with your own data</h2>
+      <p>You can paste your own map here, or draw a small one to watch the squares. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 7.</b> Number of squares for both parts, and the map with the squares found. On a large map, squares are drawn with thin lines.</figcaption>
+      </figure>
+
+      <h2 id="exercises">Going further</h2>
+      <ol>
+        <li><strong>The largest square.</strong> Change <code>part1</code> so that it returns the size of the largest grid-aligned square rather than how many there are. Does <code>squares</code> need to change?</li>
+        <li><strong>Rectangles.</strong> Count the grid-aligned rectangles whose four corners are trees. Hint: two trees on the same row, in columns <var>c</var><sub>1</sub> and <var>c</var><sub>2</sub>, form the bottom of a rectangle with every earlier row that also had trees in <var>c</var><sub>1</sub> and <var>c</var><sub>2</sub>. A dictionary keyed by the pair (<var>c</var><sub>1</sub>, <var>c</var><sub>2</sub>) lets you count those rows as you go.</li>
+        <li><strong>The box formula.</strong> Check by hand that a box of side 3 holds three squares, by drawing the sides (0,&nbsp;3), (1,&nbsp;2) and (2,&nbsp;1). Why does side (3,&nbsp;0) not give a fourth one?</li>
+        <li><strong>Without a set.</strong> Rewrite <code>squares</code> reading <code>rows[r][c]</code> instead of looking up <code>present</code>. Which bound checks must you add? Find a map on which the version without checks gives a wrong answer.</li>
+        <li><strong>A random forest.</strong> Generate 50&nbsp;×&nbsp;50 maps where each cell is a tree with probability <var>p</var>, and compare the average number of squares with the prediction <var>p</var>⁴&nbsp;·&nbsp;Σ&nbsp;<var>k</var>(<var>n</var>&nbsp;−&nbsp;<var>k</var>)². Above which density does brute force become faster than the pair method?</li>
+        <li><strong>Fewer pairs.</strong> In part&nbsp;2, about half of the pairs are set aside by <code>continue</code>. Think of a way to visit only the trees B to the right of A, for instance by grouping trees by column. Is the gain worth it?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Day navigation"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day03.js"></script>
+</body>
+</html>

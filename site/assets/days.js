@@ -24,5 +24,14 @@ window.AOC = {
         en: "Following a robot along a repeating colour pattern with the modulo, then reordering its program with a greedy rule.",
       },
     },
+    {
+      day: 3,
+      stars: 2,
+      title: { fr: "La forêt brumeuse", en: "Foggy Forest" },
+      summary: {
+        fr: "Compter les carrés dont les coins sont des arbres en partant d'un côté, puis faire tourner ce côté d'un quart de tour pour trouver les carrés inclinés.",
+        en: "Counting the squares whose corners are trees by starting from one side, then turning that side a quarter turn to find the tilted squares.",
+      },
+    },
   ],
 };

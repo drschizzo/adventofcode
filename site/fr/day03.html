@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 3 · La forêt brumeuse — Advent of Code 2026</title>
+  <meta name="description" content="Compter les carrés dont les quatre coins sont des arbres, alignés puis tournés : explication pas à pas de la solution du jour 3.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="3">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 3 · 3 décembre 2026</p>
+    <h1>La forêt brumeuse</h1>
+    <p class="original">Titre original : « Foggy Forest »</p>
+    <p class="lead">Sur une carte de forêt, il faut compter les carrés dont les quatre coins sont des arbres. On peut essayer toutes les positions et toutes les tailles ; on peut aussi partir des arbres eux-mêmes, en remarquant qu'un carré est entièrement déterminé par un de ses côtés. Cette idée, appliquée d'abord aux carrés alignés sur la grille, s'étend sans effort aux carrés tournés de la seconde partie : il suffit de savoir faire tourner un côté d'un quart de tour.</p>
+    <ul class="tags"><li>grille</li><li>coordonnées</li><li>énumérer des paires</li><li>ensemble (set)</li><li>générateur</li><li>rotation d'un quart de tour</li><li>complexité</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Les lutins veulent savoir si une forêt est naturelle ou plantée. Dans une forêt plantée, les arbres sont disposés assez régulièrement, et cette régularité laisse des traces : des groupes de quatre arbres qui forment un carré.</p>
+      <p>L'entrée du puzzle est une carte : une grille de caractères où <code>#</code> représente un arbre et <code>.</code> un sol nu. Il faut compter le nombre de fois où quatre arbres occupent exactement les quatre coins d'un carré dont les côtés suivent les lignes et les colonnes de la grille. Les cases situées à l'intérieur du carré ou sur ses côtés ne comptent pas : seuls les coins importent.</p>
+      <p>On repère une case par deux nombres, sa <strong>ligne</strong> et sa <strong>colonne</strong>, numérotées à partir de 0 depuis le coin supérieur gauche. Les lignes augmentent vers le bas. On écrit une position (<var>ligne</var>, <var>colonne</var>), dans cet ordre, qui est aussi celui de l'accès <code>rows[r][c]</code> en Python.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>L'énoncé donne dix petites cartes, avec le nombre de carrés que chacune contient. La figure&nbsp;1 les reproduit. Pour chaque carte, on peut afficher tous les carrés ensemble ou un seul à la fois.</p>
+
+      <figure class="figure" id="fig-maps">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Les cartes de la partie&nbsp;1. Les arbres sont les disques verts ; les numéros de ligne et de colonne sont dans la marge. Chaque bouton de la liste désigne un carré par deux de ses coins, notés A et B, qui seront expliqués plus bas.</figcaption>
+      </figure>
+
+      <p>Ces exemples précisent plusieurs points que l'énoncé ne dit pas en toutes lettres.</p>
+      <ul>
+        <li><strong>La taille minimale est 1.</strong> Quatre arbres voisins (carte&nbsp;3) forment un carré de côté 1 : ses coins sont des cases adjacentes.</li>
+        <li><strong>Les carrés peuvent se chevaucher et partager des coins.</strong> La carte&nbsp;9 contient quatre petits carrés et un grand, dont les coins appartiennent aussi aux petits. Ils sont comptés séparément, soit 5.</li>
+        <li><strong>Les carrés inclinés ne comptent pas.</strong> Sur la carte&nbsp;4, plusieurs groupes de quatre arbres forment des carrés, mais un seul a des côtés horizontaux et verticaux. La case à cocher affiche les autres : ils deviendront le sujet de la partie&nbsp;2.</li>
+      </ul>
+      <p>La carte&nbsp;10, entièrement couverte d'arbres, donne une idée du nombre de carrés possibles : 30 sur une grille de 5&nbsp;×&nbsp;5. On y reviendra pour vérifier la solution.</p>
+
+      <h2 id="force-brute" data-toc="Une première idée">Une première idée : essayer tous les carrés</h2>
+      <p>Un carré aligné sur la grille est entièrement décrit par trois nombres : la ligne <var>top</var> et la colonne <var>left</var> de son coin supérieur gauche, et sa taille <var>size</var>, la longueur de son côté. Ses quatre coins sont alors :</p>
+      <div class="equation">(top, left) · (top, left + size) · (top + size, left) · (top + size, left + size)</div>
+      <p>La méthode la plus directe consiste à essayer tous les triplets possibles, et à compter ceux dont les quatre coins sont des arbres. La taille va de 1 jusqu'à la plus grande valeur qui laisse le carré dans la carte :</p>
+<pre><code class="language-python">
+def count_squares_brute_force(rows):
+    height, width = len(rows), len(rows[0])
+    count = 0
+    for top in range(height):
+        for left in range(width):
+            for size in range(1, min(height - top, width - left)):
+                bottom, right = top + size, left + size
+                if (rows[top][left] == "#" and rows[top][right] == "#"
+                        and rows[bottom][left] == "#" and rows[bottom][right] == "#"):
+                    count += 1
+    return count
+</code></pre>
+      <p>Cette fonction est correcte, et elle sert de référence dans les tests. Mais elle examine beaucoup de carrés pour rien. Sur une carte de <var>n</var>&nbsp;×&nbsp;<var>n</var> cases, il y a (<var>n</var>&nbsp;−&nbsp;<var>k</var>)² positions possibles pour un carré de taille <var>k</var>, soit au total</p>
+      <div class="equation">(n − 1)² + (n − 2)² + … + 1² = (n − 1) · n · (2n − 1) / 6</div>
+      <p>carrés candidats, à peu près <var>n</var>³/3. L'entrée utilisée pour écrire cette page mesure 141&nbsp;×&nbsp;141 : cela fait 924&nbsp;490 candidats. Or seulement 7&nbsp;% des cases y sont des arbres. Dans l'immense majorité des cas, le premier test, <code>rows[top][left] == "#"</code>, échoue déjà. L'opérateur <code>and</code> de Python s'arrête alors sans évaluer la suite, ce qui limite les dégâts, mais la boucle passe quand même par chaque candidat.</p>
+
+      <h2 id="paires" data-toc="Partir des arbres">Partir des arbres plutôt que des cases</h2>
+      <p>Plutôt que de parcourir toutes les cases en espérant y trouver des arbres, on peut partir des arbres. Un carré aligné a un <strong>côté supérieur</strong>, qui relie deux arbres situés sur la même ligne. Réciproquement, deux arbres sur une même ligne, aux colonnes <var>c</var><sub>1</sub>&nbsp;&lt;&nbsp;<var>c</var><sub>2</sub>, déterminent un unique carré candidat : sa taille est forcément <var>c</var><sub>2</sub>&nbsp;−&nbsp;<var>c</var><sub>1</sub>, et ses deux autres coins sont autant de lignes plus bas. Il reste à vérifier deux cases au lieu de quatre.</p>
+      <p>Chaque carré a un seul côté supérieur. En examinant toutes les paires d'arbres d'une même ligne, on trouve donc chaque carré exactement une fois : ni oubli, ni doublon.</p>
+
+      <h3>La liste des arbres</h3>
+      <p>On commence par relever la position de chaque arbre :</p>
+<pre><code class="language-python">
+def tree_positions(rows):
+    return [(r, c) for r, row in enumerate(rows) for c, cell in enumerate(row) if cell == TREE]
+</code></pre>
+      <p>Cette écriture est une <strong>compréhension de liste</strong> : elle construit une liste en parcourant les lignes, puis les cases de chaque ligne, et ne garde que les arbres. <code>enumerate</code> fournit à la fois l'indice et l'élément, ici le numéro de ligne <code>r</code> et la chaîne <code>row</code>. Comme les lignes sont parcourues de haut en bas et les cases de gauche à droite, la liste obtenue est triée par ligne, puis par colonne : c'est l'ordre de lecture. On s'appuiera sur cette propriété.</p>
+
+      <h3>Savoir rapidement si une case est un arbre</h3>
+      <p>Pour vérifier les coins du bas, on pourrait lire <code>rows[r][c]</code>. On préfère ranger les positions des arbres dans un <strong>ensemble</strong> (<code>set</code> en Python) : une collection sans doublon qui répond à la question « cet élément est-il présent&nbsp;? » en un temps qui ne dépend pas, en moyenne, du nombre d'éléments. Comme le dictionnaire du <a href="day01.html">jour&nbsp;1</a>, c'est une table de hachage, mais qui ne stocke que des clés, sans valeur associée.</p>
+      <p>L'ensemble a un autre avantage, plus important ici : une position hors de la carte n'y figure tout simplement pas. Avec <code>rows[r][c]</code>, il faudrait vérifier soi-même que <var>r</var> et <var>c</var> sont dans les bornes. L'oubli serait d'autant plus difficile à repérer qu'en Python un indice négatif ne provoque pas d'erreur : <code>rows[-1]</code> désigne la dernière ligne. Ce détail comptera dans la partie&nbsp;2, où des coins peuvent tomber à gauche de la carte.</p>
+
+      <h3>Parcourir les paires</h3>
+<pre><code class="language-python">
+def squares(rows):
+    trees = tree_positions(rows)
+    present = set(trees)
+    for i, (r1, c1) in enumerate(trees):
+        for j in range(i + 1, len(trees)):
+            r2, c2 = trees[j]
+            if r2 &gt; r1:
+                break
+            size = c2 - c1
+            if (r1 + size, c1) in present and (r2 + size, c2) in present:
+                yield (r1, c1), (r2, c2), (r2 + size, c2), (r1 + size, c1)
+</code></pre>
+      <p>Pour chaque arbre A, en position (<code>r1</code>, <code>c1</code>), la boucle intérieure examine les arbres B qui le suivent dans la liste. Commencer à <code>i + 1</code> évite d'examiner deux fois la même paire, et d'associer un arbre à lui-même. Les arbres suivants sont d'abord ceux de la même ligne, plus à droite ; dès qu'on atteint un arbre d'une ligne plus basse, tous les suivants le sont aussi, puisque la liste est triée. L'instruction <code>break</code> interrompt alors la boucle intérieure, et on passe à l'arbre A suivant.</p>
+      <p>Le mot-clé <code>yield</code> fait de <code>squares</code> un <strong>générateur</strong> : au lieu de construire une liste de tous les carrés et de la renvoyer à la fin, la fonction fournit les carrés un par un, à mesure qu'elle les trouve. Celui qui l'appelle décide de ce qu'il en fait. Pour la partie&nbsp;1, on se contente de les compter :</p>
+<pre><code class="language-python">
+def part1(rows):
+    return sum(1 for _ in squares(rows))
+</code></pre>
+      <p>L'expression <code>sum(1 for _ in …)</code> ajoute 1 pour chaque carré fourni. Le nom <code>_</code> est une convention pour une variable dont on n'utilise pas la valeur. Les tests, eux, utilisent les coins renvoyés pour vérifier que ce sont bien les bons carrés, et les figures de cette page s'en servent pour les dessiner.</p>
+      <p>La figure&nbsp;2 déroule cet algorithme. Les arbres A et B forment le côté supérieur (trait vert) ; les pointillés descendent jusqu'aux deux cases à vérifier, cerclées de rouge si ce sont des arbres.</p>
+
+      <figure class="figure wide" id="fig-search">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> La recherche par paires d'arbres, partie&nbsp;1. Chaque étape examine une paire (A, B) sur une même ligne. Les carrés déjà trouvés restent affichés en clair. La ligne de code donne les valeurs calculées par la solution.</figcaption>
+      </figure>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : les carrés tournés</h2>
+      <p>Les règles de plantation n'imposent finalement pas d'aligner les carrés sur la grille. Il faut maintenant compter tous les carrés dont les quatre coins sont des arbres, quelle que soit leur orientation. Les coins restent des cases de la grille ; seuls les côtés peuvent être obliques.</p>
+
+      <figure class="figure" id="fig-maps2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Les cartes de la partie&nbsp;2. Les carrés alignés sont en rouge, les carrés tournés en gris. Sur la carte&nbsp;7, déjà vue dans la partie&nbsp;1, le carré aligné est rejoint par quatre carrés tournés.</figcaption>
+      </figure>
+
+      <p>La méthode de la partie&nbsp;1 reposait sur une idée : un côté suffit à déterminer le carré. Elle reste vraie pour un carré tourné. Ce qui change, c'est la façon de calculer les deux autres coins, et la façon de s'assurer qu'on ne compte chaque carré qu'une fois.</p>
+
+      <h3>Un côté, et son quart de tour</h3>
+      <p>Décrivons le côté qui va de A à B par le déplacement qu'il représente : <var>dr</var> lignes vers le bas et <var>dc</var> colonnes vers la droite. On note ce déplacement (<var>dr</var>, <var>dc</var>) ; c'est un <strong>vecteur</strong>. Pour un côté supérieur de la partie&nbsp;1, <var>dr</var> vaut 0 et <var>dc</var> est la taille du carré.</p>
+      <p>En faisant le tour du carré dans le sens des aiguilles d'une montre, on passe de A à B, puis de B à C. Le côté B&nbsp;→&nbsp;C a la même longueur que A&nbsp;→&nbsp;B et lui est perpendiculaire : c'est A&nbsp;→&nbsp;B tourné d'un quart de tour. Sur une carte où les lignes augmentent vers le bas, ce quart de tour transforme un pas vers la droite, (0,&nbsp;1), en un pas vers le bas, (1,&nbsp;0), et un pas vers le bas en un pas vers la gauche, (0,&nbsp;−1). Il transforme donc un déplacement quelconque selon la règle</p>
+      <div class="equation">(dr, dc) &nbsp;⟶&nbsp; (dc, −dr)</div>
+      <p>Les deux autres coins s'en déduisent : C est B déplacé de (<var>dc</var>, −<var>dr</var>), et D est A déplacé de la même quantité, puisque le côté A&nbsp;→&nbsp;D est parallèle à B&nbsp;→&nbsp;C. Avec <var>dr</var>&nbsp;=&nbsp;0, on retrouve le calcul de la partie&nbsp;1 : les deux coins du bas, <var>dc</var> lignes plus bas.</p>
+      <p>La figure&nbsp;4 montre ce calcul. Le carré y est inscrit dans une boîte alignée sur la grille, de côté <var>k</var>&nbsp;=&nbsp;<var>dr</var>&nbsp;+&nbsp;<var>dc</var> ; le curseur <var>dr</var> fait glisser le coin A le long du bord supérieur de cette boîte.</p>
+
+      <figure class="figure" id="fig-turn">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Le côté A&nbsp;→&nbsp;B (vert) et son quart de tour (pointillés), qui mène de B à C et de A à D. Les autres carrés inscrits dans la même boîte sont dessinés en pointillés gris.</figcaption>
+      </figure>
+
+      <h3>Ne compter chaque carré qu'une fois</h3>
+      <p>Si l'on appliquait ce calcul à toutes les paires d'arbres, dans les deux sens, chaque carré serait trouvé plusieurs fois : une fois par côté, et même deux fois par côté si l'on parcourt la paire dans les deux sens. Dans la partie&nbsp;1, le problème était réglé en ne regardant que le côté supérieur, parcouru de gauche à droite. Il faut une règle équivalente pour les carrés tournés.</p>
+      <p>Faisons le tour d'un carré dans le sens des aiguilles d'une montre. On rencontre quatre côtés, dont chacun est le quart de tour du précédent : (<var>dr</var>, <var>dc</var>), (<var>dc</var>, −<var>dr</var>), (−<var>dr</var>, −<var>dc</var>) et (−<var>dc</var>, <var>dr</var>). Parmi ces quatre vecteurs, <strong>exactement un</strong> va vers la droite sans monter, c'est-à-dire vérifie <var>dc</var>&nbsp;≥&nbsp;1 et <var>dr</var>&nbsp;≥&nbsp;0. En effet, ces deux conditions découpent les directions possibles en quatre quarts, que le quart de tour échange l'un avec l'autre ; les quatre côtés tombent donc chacun dans un quart différent. On ne retient que la paire (A, B) dont le côté tombe dans ce quart-là.</p>
+      <p>Cette règle s'accorde bien avec la liste triée des arbres. Si B vient après A dans la liste, il est sur la même ligne ou plus bas : <var>dr</var>&nbsp;≥&nbsp;0 est automatique. Il suffit de vérifier que B est strictement à droite de A, <var>dc</var>&nbsp;≥&nbsp;1, et d'écarter la paire sinon. Pour un carré aligné, le côté retenu est le côté supérieur, parcouru de gauche à droite : la partie&nbsp;1 est exactement le cas <var>dr</var>&nbsp;=&nbsp;0.</p>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>Les deux parties ne diffèrent donc que par les paires examinées : celles d'une même ligne, ou toutes. Une seule fonction suffit, avec un paramètre <code>rotated</code> :</p>
+<pre><code class="language-python">
+def squares(rows, rotated=False):
+    trees = tree_positions(rows)
+    present = set(trees)
+    for i, (r1, c1) in enumerate(trees):
+        for j in range(i + 1, len(trees)):
+            r2, c2 = trees[j]
+            dr, dc = r2 - r1, c2 - c1
+            if dr &gt; 0 and not rotated:
+                break
+            if dc &lt; 1:
+                continue
+            c = (r2 + dc, c2 - dr)
+            d = (r1 + dc, c1 - dr)
+            if c in present and d in present:
+                yield (r1, c1), (r2, c2), c, d
+</code></pre>
+      <p>Sans <code>rotated</code>, la boucle s'arrête dès que B change de ligne, comme avant. Avec <code>rotated</code>, elle continue jusqu'au bout de la liste, et <code>continue</code> écarte les arbres B qui ne sont pas à droite de A : ceux de la même colonne ou plus à gauche, sur une ligne plus basse. Le coin D peut alors tomber hors de la carte, par exemple dans une colonne négative ; l'ensemble <code>present</code> répond simplement qu'il n'y a pas d'arbre à cet endroit.</p>
+<pre><code class="language-python">
+def part2(rows):
+    return sum(1 for _ in squares(rows, rotated=True))
+</code></pre>
+      <p>La figure&nbsp;5 déroule cette version. Les paires écartées sont comptées mais pas affichées une à une : elles sont nombreuses, environ la moitié du total.</p>
+
+      <figure class="figure wide" id="fig-search2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> La recherche par paires d'arbres, partie&nbsp;2. Le côté A&nbsp;→&nbsp;B (vert) peut maintenant être oblique ; C et D sont obtenus par le quart de tour. Le bouton « Jusqu'au carré suivant » avance jusqu'à la prochaine paire qui forme un carré.</figcaption>
+      </figure>
+
+      <h3>Une vérification : la forêt pleine</h3>
+      <p>La dernière carte de l'énoncé est une grille de 7&nbsp;×&nbsp;7 entièrement couverte d'arbres, et contient 196 carrés. On peut retrouver ce nombre par un raisonnement indépendant, ce qui fournit un test utile.</p>
+      <p>La figure&nbsp;4 l'a suggéré : un carré de côté (<var>dr</var>, <var>dc</var>) tient exactement dans une boîte alignée de côté <var>k</var>&nbsp;=&nbsp;<var>dr</var>&nbsp;+&nbsp;<var>dc</var>, et ses coins touchent les quatre bords de la boîte. Inversement, une boîte de côté <var>k</var> contient <var>k</var> carrés de cette sorte, un pour chaque valeur de <var>dr</var> entre 0 et <var>k</var>&nbsp;−&nbsp;1 ; celui de <var>dr</var>&nbsp;=&nbsp;0 est la boîte elle-même. Sur une grille pleine de <var>n</var>&nbsp;×&nbsp;<var>n</var> cases, il y a (<var>n</var>&nbsp;−&nbsp;<var>k</var>)² boîtes de côté <var>k</var>, d'où :</p>
+      <div class="equation">partie 1 : Σ (n − k)² &nbsp;·&nbsp; partie 2 : Σ k · (n − k)² &nbsp;&nbsp;(k de 1 à n − 1)</div>
+      <p>Pour <var>n</var>&nbsp;=&nbsp;5, on obtient 16&nbsp;+&nbsp;9&nbsp;+&nbsp;4&nbsp;+&nbsp;1&nbsp;=&nbsp;30 pour la partie&nbsp;1, et 16&nbsp;+&nbsp;18&nbsp;+&nbsp;12&nbsp;+&nbsp;4&nbsp;=&nbsp;50 pour la partie&nbsp;2. Pour <var>n</var>&nbsp;=&nbsp;7, la seconde formule donne 36&nbsp;+&nbsp;50&nbsp;+&nbsp;48&nbsp;+&nbsp;36&nbsp;+&nbsp;20&nbsp;+&nbsp;6&nbsp;=&nbsp;196, le nombre annoncé. Un des tests compare les deux formules à la solution pour des grilles pleines de 1 à 8 cases de côté.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties. La fonction <code>parse</code> découpe l'entrée en lignes et vérifie qu'elles ont toutes la même longueur et ne contiennent que <code>#</code> et <code>.</code> (voir <a href="#cas-limites">Cas limites</a>).</p>
+      <div class="code-file">days/day03/solution.py</div>
+<!-- code:days/day03/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 3: Foggy Forest."""
+
+import sys
+from pathlib import Path
+
+TREE = "#"
+
+
+def parse(text):
+    """Turn the map into a list of rows of equal length."""
+    rows = text.split()
+    for row in rows:
+        if len(row) != len(rows[0]):
+            raise ValueError("all rows of the map must have the same length")
+        if set(row) - {TREE, "."}:
+            raise ValueError(f"unexpected character in row {row!r}")
+    return rows
+
+
+def tree_positions(rows):
+    """Positions (row, column) of every tree, sorted by row, then by column."""
+    return [(r, c) for r, row in enumerate(rows) for c, cell in enumerate(row) if cell == TREE]
+
+
+def squares(rows, rotated=False):
+    """Yield the four corners of every square whose corners are all trees.
+
+    A square is found from one of its sides, A -&gt; B, the only one that goes
+    right (dc &gt;= 1) and not up (dr &gt;= 0). Turning that side a quarter turn
+    clockwise gives the two other corners. Without `rotated`, only horizontal
+    sides are tried (dr == 0): these are the grid-aligned squares of part 1.
+    """
+    trees = tree_positions(rows)
+    present = set(trees)
+    for i, (r1, c1) in enumerate(trees):
+        for j in range(i + 1, len(trees)):
+            r2, c2 = trees[j]
+            dr, dc = r2 - r1, c2 - c1  # dr &gt;= 0, since the trees are sorted
+            if dr &gt; 0 and not rotated:
+                break  # every following tree is on a lower row
+            if dc &lt; 1:
+                continue  # B must be strictly to the right of A
+            # A quarter turn clockwise changes the side (dr, dc) into (dc, -dr).
+            c = (r2 + dc, c2 - dr)
+            d = (r1 + dc, c1 - dr)
+            if c in present and d in present:
+                yield (r1, c1), (r2, c2), c, d
+
+
+def part1(rows):
+    return sum(1 for _ in squares(rows))
+
+
+def part2(rows):
+    return sum(1 for _ in squares(rows, rotated=True))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day03.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    rows = parse(path.read_text())
+    print("Part 1:", part1(rows))
+    print("Part 2:", part2(rows))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day03.txt</code> :</p>
+<pre><code>python3 days/day03/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>Notons <var>n</var> le côté de la carte, supposée carrée pour simplifier, et <var>T</var> le nombre d'arbres. La <strong>complexité</strong> d'un algorithme décrit comment son temps de calcul croît avec la taille de l'entrée ; on la note <var>O</var>(…) en ne gardant que le terme qui domine.</p>
+      <ul>
+        <li><strong>Force brute, partie 1</strong> : environ <var>n</var>³/3 carrés candidats, donc <var>O</var>(<var>n</var>³).</li>
+        <li><strong>Force brute, partie 2</strong> : il faudrait essayer chaque coin A et chaque côté (<var>dr</var>, <var>dc</var>). D'après le décompte de la forêt pleine, cela fait Σ&nbsp;<var>k</var>(<var>n</var>&nbsp;−&nbsp;<var>k</var>)² candidats, environ <var>n</var>⁴/12 : <var>O</var>(<var>n</var>⁴).</li>
+        <li><strong>Paires d'arbres, partie 2</strong> : chacune des <var>T</var>(<var>T</var>&nbsp;−&nbsp;1)/2 paires demande un calcul et au plus deux recherches dans l'ensemble, d'un coût constant en moyenne : <var>O</var>(<var>T</var>²).</li>
+        <li><strong>Paires d'arbres, partie 1</strong> : seules les paires d'une même ligne sont examinées, plus une paire par arbre pour détecter le changement de ligne.</li>
+      </ul>
+      <p>Si une proportion <var>p</var> des cases sont des arbres, <var>T</var> vaut environ <var>p</var><var>n</var>², et le nombre de paires environ <var>p</var>²<var>n</var>⁴/2. Comparé aux <var>n</var>⁴/12 candidats de la force brute, le rapport est d'environ 6<var>p</var>². La méthode par paires est donc très avantageuse sur une forêt clairsemée, et le serait beaucoup moins sur une forêt dense : sur la grille pleine (<var>p</var>&nbsp;=&nbsp;1), elle examine même environ six fois plus de paires qu'il n'y a de candidats, car beaucoup de paires sont écartées ou mènent à des coins hors de la carte. La figure&nbsp;6 donne les nombres mesurés sur l'entrée utilisée pour écrire cette page, où <var>p</var> vaut environ 0,073.</p>
+
+      <figure class="figure" id="fig-cost">
+        <div class="stage"></div>
+        <figcaption><b>Figure 6.</b> Nombre de cas examinés par chaque méthode, sur une entrée réelle de 141&nbsp;×&nbsp;141 cases comptant 1&nbsp;442 arbres. Chaque groupe est dessiné à sa propre échelle.</figcaption>
+      </figure>
+
+      <p>En pratique, la solution traite les deux parties de cette entrée en quelques centièmes de seconde. La force brute de la partie&nbsp;1 prend environ un dixième de seconde, ce qui reste acceptable ; celle de la partie&nbsp;2, avec ses 33&nbsp;millions de candidats, demanderait plusieurs secondes.</p>
+      <p>Côté mémoire, la solution conserve la liste des positions et l'ensemble <code>present</code>, soit une place proportionnelle à <var>T</var>. Grâce au générateur, les carrés trouvés ne sont jamais stockés tous ensemble.</p>
+
+      <div class="note">
+        <span class="label">Une forêt plantée&nbsp;?</span>
+        <p>Les mêmes nombres permettent de revenir à la question des lutins. Si les 1&nbsp;442 arbres avaient été placés au hasard, indépendamment les uns des autres, chaque carré candidat aurait quatre arbres pour coins avec une probabilité <var>p</var>⁴. On attendrait alors en moyenne 924&nbsp;490&nbsp;×&nbsp;<var>p</var>⁴&nbsp;≈&nbsp;26 carrés alignés, et 32&nbsp;936&nbsp;190&nbsp;×&nbsp;<var>p</var>⁴&nbsp;≈&nbsp;912 carrés en tout. L'entrée en contient 355 et 1&nbsp;573. L'écart est très net pour les carrés alignés, plus modéré pour les autres : la disposition des arbres n'a pas l'air d'être due au hasard. Ce n'est qu'une indication, que le puzzle ne demande pas de calculer.</p>
+      </div>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Un carré de taille 0</h3>
+      <p>Un arbre seul n'est pas un carré. La boucle intérieure commence à <code>i + 1</code>, donc A et B sont deux arbres distincts, et la condition <var>dc</var>&nbsp;≥&nbsp;1 garantit un côté non nul.</p>
+      <h3>Des coins hors de la carte</h3>
+      <p>Dans la partie&nbsp;2, le coin D d'une paire peut se trouver dans une colonne négative, et C ou D sous la dernière ligne. La solution ne lit jamais la grille à ces positions : elle les cherche dans l'ensemble <code>present</code>, qui ne contient que des arbres réels. Une version qui lirait <code>rows[r][c]</code> devrait vérifier les bornes, faute de quoi un indice négatif renverrait silencieusement une case de l'autre bord.</p>
+      <h3>Des rectangles et des losanges</h3>
+      <p>Quatre arbres aux coins d'un rectangle ou d'un losange ne forment pas un carré. La solution ne peut pas les compter, puisqu'elle construit C et D à partir de A et B par un quart de tour : les quatre côtés ont la même longueur et les angles sont droits par construction.</p>
+      <h3>Carrés qui se chevauchent</h3>
+      <p>Deux carrés qui partagent des coins ou se recouvrent sont comptés séparément, comme l'exigent les exemples. Ils ont des côtés retenus différents, donc ils sont trouvés par des paires différentes.</p>
+      <h3>Carte rectangulaire, lignes inégales</h3>
+      <p>Rien dans la solution ne suppose que la carte est carrée. En revanche, des lignes de longueurs différentes signaleraient sans doute une entrée mal copiée ; <code>parse</code> le détecte et lève une <code>ValueError</code>, de même qu'en présence d'un caractère autre que <code>#</code> et <code>.</code>.</p>
+      <h3>Une carte vide ou sans arbre</h3>
+      <p>La liste des arbres est vide, les boucles ne s'exécutent pas, et les deux parties valent 0.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre carte, ou en dessiner une petite pour observer les carrés. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 7.</b> Nombre de carrés pour les deux parties, et carte avec les carrés trouvés. Sur une grande carte, les carrés sont tracés en traits fins.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Le plus grand carré.</strong> Modifiez <code>part1</code> pour qu'elle renvoie la taille du plus grand carré aligné plutôt que leur nombre. Faut-il changer <code>squares</code>&nbsp;?</li>
+        <li><strong>Des rectangles.</strong> Comptez les rectangles alignés dont les quatre coins sont des arbres. Indice : deux arbres d'une même ligne, aux colonnes <var>c</var><sub>1</sub> et <var>c</var><sub>2</sub>, forment le bas d'un rectangle avec chaque ligne précédente qui contenait aussi des arbres en <var>c</var><sub>1</sub> et <var>c</var><sub>2</sub>. Un dictionnaire indexé par le couple (<var>c</var><sub>1</sub>, <var>c</var><sub>2</sub>) permet de compter ces lignes au fur et à mesure.</li>
+        <li><strong>La formule des boîtes.</strong> Vérifiez à la main que la boîte de côté 3 contient trois carrés, en dessinant les côtés (0,&nbsp;3), (1,&nbsp;2) et (2,&nbsp;1). Pourquoi le côté (3,&nbsp;0) ne donne-t-il pas un quatrième carré&nbsp;?</li>
+        <li><strong>Sans ensemble.</strong> Réécrivez <code>squares</code> en lisant <code>rows[r][c]</code> au lieu de consulter <code>present</code>. Quelles vérifications de bornes faut-il ajouter&nbsp;? Trouvez une carte sur laquelle la version sans vérification donne un résultat faux.</li>
+        <li><strong>Une forêt au hasard.</strong> Générez des cartes de 50&nbsp;×&nbsp;50 où chaque case est un arbre avec probabilité <var>p</var>, et comparez le nombre moyen de carrés à la prévision <var>p</var>⁴&nbsp;·&nbsp;Σ&nbsp;<var>k</var>(<var>n</var>&nbsp;−&nbsp;<var>k</var>)². À partir de quelle densité la force brute devient-elle plus rapide que la méthode par paires&nbsp;?</li>
+        <li><strong>Moins de paires.</strong> Dans la partie&nbsp;2, environ la moitié des paires sont écartées par <code>continue</code>. Imaginez une façon de ne parcourir que les arbres B situés à droite de A, par exemple en rangeant les arbres par colonne. Le gain en vaut-il la peine&nbsp;?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day03.js"></script>
+</body>
+</html>

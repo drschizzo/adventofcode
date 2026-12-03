@@ -661,3 +661,33 @@ svg.wheel .arc { fill: none; stroke: var(--hl); stroke-width: 2.5; }
 svg.wheel .head { fill: var(--hl); }
 svg.wheel .stepno { fill: var(--hl); font-size: 12px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .chip.off { opacity: .3; text-decoration: line-through; }
+
+/* --- Jour 3 : cartes de la forêt et carrés ------------------------------- */
+.forest-wrap { overflow-x: auto; margin: .25rem 0 .5rem; }
+svg.forest { display: block; width: 100%; max-width: 22rem; height: auto; margin: 0 auto; font-family: var(--font-mono); }
+svg.forest.big { max-width: 40rem; }
+svg.forest .bg { fill: var(--surface-2); }
+svg.forest .gridline { stroke: var(--line); stroke-width: 1; }
+svg.forest .ground { fill: var(--ink-faint); opacity: .45; }
+svg.forest .tree { fill: var(--accent); }
+svg.forest .tree.dim { opacity: .35; }
+svg.forest .band { fill: var(--accent-soft); }
+svg.forest .sq { fill: var(--hl); fill-opacity: .1; stroke: var(--hl); stroke-width: 2; stroke-linejoin: round; }
+svg.forest .sq.faint { fill-opacity: .04; stroke-width: 1; stroke-opacity: .55; }
+svg.forest .sq.rot { fill: var(--ink-soft); fill-opacity: .08; stroke: var(--ink-soft); }
+svg.forest .sq.tilted { fill: none; stroke: var(--ink-soft); stroke-dasharray: 4 3; stroke-width: 1.5; }
+svg.forest .corner { fill: none; stroke: var(--hl); stroke-width: 2.5; }
+svg.forest .edge { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+svg.forest .drop { stroke: var(--ink-soft); stroke-width: 1.5; stroke-dasharray: 3 3; }
+svg.forest .probe { fill: none; stroke-width: 2.5; }
+svg.forest .probe.hit { stroke: var(--hl); }
+svg.forest .probe.miss { stroke: var(--ink-faint); }
+svg.forest .box { fill: none; stroke: var(--ink-faint); stroke-width: 1.5; stroke-dasharray: 6 4; }
+svg.forest .vlabel { fill: var(--hl); font-size: 11px; font-weight: 600; font-family: var(--font-ui); dominant-baseline: central; }
+svg.forest .label { fill: var(--ink-faint); font-size: 9px; text-anchor: middle; dominant-baseline: central; }
+.chip.btnlike { cursor: pointer; }
+.chip.btnlike:hover { border-color: var(--accent); }
+.counters { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; font-size: .82rem; color: var(--ink-soft); margin: .25rem 0; }
+.counters b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.toggle { display: inline-flex; align-items: center; gap: .4rem; font-size: .82rem; color: var(--ink-soft); cursor: pointer; }
+.toggle input { accent-color: var(--accent); }
