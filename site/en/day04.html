@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 4 · Perilous Pier — Advent of Code 2026</title>
+  <meta name="description" content="Finding the shortest pattern that, repeated, reproduces a partly unreadable barcode: a step-by-step explanation of the day 4 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="4">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 4 · December 4, 2026</p>
+    <h1>Perilous Pier</h1>
+    <p class="lead">A printer takes a short sequence of colours and repeats it until it has produced a barcode of the required length. For each barcode, some of whose colours can no longer be read, we have to find the shortest sequence that reproduces it. Writing the barcode out over several rows reveals a simple condition that can be checked column by column; all that remains is to try the lengths in order. The second part applies the same method to a barcode thousands of colours long, which makes us look closely at the cost of the search.</p>
+    <ul class="tags"><li>strings</li><li>modulo</li><li>periodicity</li><li>wildcards</li><li>exhaustive search</li><li>complexity</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="statement">The puzzle in brief</h2>
+      <p>The barcodes on the shipping containers of a port have been damaged and must be reprinted. Each barcode is a sequence of colours taken from six: red (<code>r</code>), orange (<code>o</code>), yellow (<code>y</code>), green (<code>g</code>), blue (<code>b</code>) and violet (<code>v</code>). Colours that can no longer be read are replaced by a question mark (<code>?</code>). The puzzle input holds one barcode per line.</p>
+      <p>The printer works in an unusual way. We give it a sequence of <strong>instructions</strong>, each one a colour; it prints these colours in order, then starts again from the beginning, and so on until it reaches the length of the barcode. Whatever goes beyond is cut off. Every instruction costs money, so for each barcode we want the smallest number of instructions that puts every readable colour in its place. Unreadable positions may receive any colour. The answer is the sum of these minimum numbers.</p>
+
+      <h2 id="example">Working through the example</h2>
+      <p>The first barcode of the example is <code>rgbrgbrgbr</code>. With the three instructions <code>rgb</code>, the printer produces <code>rgb</code>, <code>rgb</code>, <code>rgb</code>, then the start of a fourth repetition, <code>r</code>, and stops at ten colours. Two instructions would not be enough, nor would one: the minimum is 3.</p>
+      <p>With <var>n</var> instructions, which instruction prints position <var>i</var> of the barcode (counting from 0)? Positions 0 to <var>n</var>&nbsp;−&nbsp;1 are printed by instructions 0 to <var>n</var>&nbsp;−&nbsp;1, then position <var>n</var> by instruction 0 again, and so on. The instruction used is the remainder of the division of <var>i</var> by <var>n</var>, written <var>i</var>&nbsp;mod&nbsp;<var>n</var>, or <code>i % n</code> in Python. <a href="day02.html">Day&nbsp;2</a> already used this <strong>modulo</strong> to walk along a repeating pattern.</p>
+      <p>A convenient way to picture this rule is to write the barcode on rows of <var>n</var> cells. Positions 0 to <var>n</var>&nbsp;−&nbsp;1 make up the first row, the next ones the second row, and so on. All the cells of a given column then have the same remainder modulo <var>n</var>: they are printed by the same instruction. The question “are <var>n</var> instructions enough?” becomes:</p>
+      <div class="note">
+        <span class="label">Condition</span>
+        <p>In every column, all the readable colours must be the same.</p>
+      </div>
+      <p>When this holds, each instruction takes the readable colour of its column; a column that holds only <code>?</code> leaves its instruction free. When a column holds two different readable colours, no single instruction can print both, and <var>n</var> instructions are not enough.</p>
+      <p>Figure&nbsp;1 applies this procedure to the barcodes of the example. You can change <var>n</var> and watch for conflicting columns.</p>
+
+      <figure class="figure wide" id="fig-fold">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> A barcode written on rows of <var>n</var> cells. The numbers above the columns are those of the instructions; the last row, below the line, gives the instruction of each column. Dashed cells are printed and then cut off. The last barcode, <code>o?v</code>, is not part of the puzzle: it is used further down.</figcaption>
+      </figure>
+
+      <p>The examples of the puzzle read naturally this way.</p>
+      <ul>
+        <li><code>?rv</code> with <var>n</var>&nbsp;=&nbsp;2: column 0 holds <code>?</code> and <code>v</code>, column 1 holds <code>r</code>. The instructions <code>vr</code> work.</li>
+        <li><code>o??v???y</code> with <var>n</var>&nbsp;=&nbsp;5: the columns hold <code>o</code>, nothing, <code>y</code>, <code>v</code> and nothing. The program is <code>o?yv?</code>, where the two <code>?</code> are free instructions; the puzzle suggests <code>ovyvo</code>, which is one particular choice.</li>
+        <li><code>???</code>: no readable colour, no constraint. A single instruction of any colour is enough.</li>
+      </ul>
+      <p>A sequence that repeats in this way every <var>n</var> elements is called <strong>periodic</strong>, with <strong>period</strong> <var>n</var>. The problem amounts to finding the smallest period consistent with the readable colours, the <code>?</code> acting as <strong>wildcards</strong>: characters that may stand for any value.</p>
+
+      <h2 id="testing" data-toc="Testing a length">Testing a number of instructions</h2>
+      <p>Let us turn the condition into code. For a number <code>length</code> of instructions, we prepare a program of <code>length</code> slots, all free at first, then walk through the barcode. Each readable colour goes into slot <code>position % length</code>: if the slot is free, it takes that colour; if it already holds the same colour, nothing changes; if it holds a different colour, the column has a conflict and we can stop.</p>
+<pre><code class="language-python">
+def instructions(barcode, length):
+    program = [UNKNOWN] * length
+    for position, color in enumerate(barcode):
+        if color == UNKNOWN:
+            continue
+        slot = position % length
+        if program[slot] == UNKNOWN:
+            program[slot] = color
+        elif program[slot] != color:
+            return None
+    return "".join(program)
+</code></pre>
+      <p><code>UNKNOWN</code> is a constant equal to <code>"?"</code>. The expression <code>[UNKNOWN] * length</code> creates a list of <code>length</code> elements, all equal to <code>"?"</code>; we use a list rather than a string because Python strings cannot be changed one character at a time. The function returns the program as a string, or <code>None</code> (Python's value for “nothing”) when the length does not work. Returning the program rather than a mere boolean costs nothing, and lets the tests check that the instructions found really do print the barcode.</p>
+
+      <div class="note warn">
+        <span class="label">A trap: comparing neighbours</span>
+        <p>Without <code>?</code>, it would be enough to check that each colour equals the one <var>n</var> positions earlier, that is, its neighbour just above in figure&nbsp;1. If every cell equals its neighbour, the whole column has one colour, step by step.</p>
+        <p>With wildcards, this reasoning breaks down. Take <code>o?v</code> and a single instruction: <code>o</code> is compatible with <code>?</code>, <code>?</code> is compatible with <code>v</code>, and yet <code>o</code> and <code>v</code> cannot be printed by the same instruction. The relation “is compatible with” is not <strong>transitive</strong>: from “A is compatible with B” and “B is compatible with C”, we cannot conclude “A is compatible with C”. The program built by <code>instructions</code> avoids the trap, because each colour is compared with the colour kept for the whole column, not just with its neighbour. The last button of figure&nbsp;1 shows this case.</p>
+      </div>
+
+      <h2 id="minimum" data-toc="The smallest number">Finding the smallest number</h2>
+      <p>For a barcode of length <var>L</var>, <var>L</var> instructions always work: each column then holds a single cell. The minimum therefore lies between 1 and <var>L</var>, and it is enough to try these values in increasing order and stop at the first one that works:</p>
+<pre><code class="language-python">
+def fewest_instructions(barcode):
+    return next(n for n in range(1, len(barcode) + 1) if instructions(barcode, n) is not None)
+</code></pre>
+      <p>The expression in parentheses is a <strong>generator expression</strong>: it produces, on demand, the values of <var>n</var> that work. The <code>next</code> function asks for a single one, the first, and the computation stops there; later values are never tested. Since <var>n</var>&nbsp;=&nbsp;<var>L</var> always works, <code>next</code> is bound to find a value, at least for a non-empty barcode.</p>
+
+      <h3>Why not search more cleverly?</h3>
+      <p>When looking for the smallest value that satisfies a condition, one can sometimes use <strong>binary search</strong>: test a value in the middle of the range, then keep only the half that contains the answer. This requires the condition to be <strong>monotonic</strong>, meaning that if it holds for <var>n</var>, it also holds for every larger value. That is not the case here. For <code>o??v???y</code>, figure&nbsp;1 shows that 5 and 6 instructions work, but 7 do not: with 7 columns, position 7 falls back into column 0, and <code>y</code> ends up below <code>o</code>.</p>
+      <p>A weaker property does hold. If <var>n</var> works, then 2<var>n</var>, 3<var>n</var>, and so on also work, as long as they do not exceed <var>L</var>. Indeed, two positions with the same remainder modulo 2<var>n</var> also have the same remainder modulo <var>n</var>: each column of the grid with 2<var>n</var> columns is part of a column of the grid with <var>n</var> columns, and so cannot contain a conflict. This property does not help speed up the search, and the barcodes of the input are short: trying every length is the simplest solution, and it is fast enough.</p>
+
+      <h3>The sum</h3>
+<pre><code class="language-python">
+def part1(barcodes):
+    return sum(fewest_instructions(barcode) for barcode in barcodes)
+</code></pre>
+      <p>On the example, this gives 3&nbsp;+&nbsp;2&nbsp;+&nbsp;5&nbsp;+&nbsp;4&nbsp;+&nbsp;1&nbsp;+&nbsp;1&nbsp;=&nbsp;16, the value stated in the puzzle.</p>
+
+      <h2 id="part-2" data-toc="Part 2">Part 2: a single barcode</h2>
+      <p>The list was not a list after all: the line breaks slipped by mistake into one single, very long barcode. We have to remove them, then find the smallest number of instructions that reproduces this barcode.</p>
+      <p>The puzzle gives a new example of fourteen lines. Joined end to end, they form a barcode of 70 colours, which needs at least 16 instructions. Figure&nbsp;2 folds it as in figure&nbsp;1; the grid is larger, but the condition is the same.</p>
+
+      <figure class="figure wide" id="fig-fold2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> The barcode of the part&nbsp;2 example, folded into rows of <var>n</var> cells. For <var>n</var>&nbsp;=&nbsp;16, columns 9 and 12 hold no readable colour: they are free instructions.</figcaption>
+      </figure>
+
+      <p>The program found for <var>n</var>&nbsp;=&nbsp;16 is <code>rrovbrgog?yy?vro</code>. The puzzle suggests <code>rrovbrgogryybvro</code>, which fills the two free instructions with <code>r</code> and <code>b</code>; any other colour would do as well.</p>
+
+      <h3>Generalising rather than duplicating</h3>
+      <p>Nothing in <code>instructions</code> or <code>fewest_instructions</code> depends on the length of the barcode. Part&nbsp;2 therefore comes down to one line: join the pieces with <code>"".join</code>, which glues the strings of a list together with no separator, then call the function from part&nbsp;1.</p>
+<pre><code class="language-python">
+def part2(barcodes):
+    return fewest_instructions("".join(barcodes))
+</code></pre>
+      <p>One precaution is needed: an empty input gives an empty barcode, for which <code>range(1, 1)</code> holds no value and <code>next</code> would raise a <code>StopIteration</code> error. We therefore give <code>next</code> a default value, 0, returned when the generator expression produces nothing: an empty barcode needs no instruction.</p>
+<pre><code class="language-python">
+def fewest_instructions(barcode):
+    lengths = range(1, len(barcode) + 1)
+    return next((n for n in lengths if instructions(barcode, n) is not None), 0)
+</code></pre>
+      <p>The extra parentheses around the generator expression are required as soon as it is no longer the only argument of the function.</p>
+
+      <h3>Is it fast enough?</h3>
+      <p>The question now deserves a serious look. In the input used to write this page, the complete barcode has <var>L</var>&nbsp;=&nbsp;20,000 colours, and the answer is 1,681. If every try read the whole barcode, it would take 1,681&nbsp;×&nbsp;20,000, about 34&nbsp;million positions; in Python, that would take several seconds. Yet the solution answers in less than a tenth of a second.</p>
+      <p>The reason is the early stop at the first conflict. For a number <var>n</var> that does not work, the first row of the grid cannot contain a conflict, since each column has a single cell there. The conflict, however, almost always appears at the start of the second row: as soon as position <var>n</var>&nbsp;+&nbsp;<var>k</var> and position <var>k</var> are both readable, they are quite likely to have different colours. On this input, the first conflict is found on average about ten positions after the start of the second row, and never more than 80 positions after it. Trying <var>n</var> therefore costs about <var>n</var> reads, and the whole search about 1&nbsp;+&nbsp;2&nbsp;+&nbsp;…&nbsp;+&nbsp;1,681, that is 1.4&nbsp;million reads for the failed tries, plus 20,000 for the last one, which succeeds.</p>
+      <p>This speed depends on the data. A barcode designed so that conflicts appear late, or whose answer were close to <var>L</var>, would bring the search back to the worst case discussed below.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution, as it appears in the repository, with both parts. The <code>parse</code> function splits the input into lines and checks that they contain only the six colours and the question mark (see <a href="#edge-cases">Edge cases</a>).</p>
+      <div class="code-file">days/day04/solution.py</div>
+<!-- code:days/day04/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 4: Perilous Pier."""
+
+import sys
+from pathlib import Path
+
+COLORS = "roygbv"
+UNKNOWN = "?"
+
+
+def parse(text):
+    """Turn the list into barcodes, one per line."""
+    barcodes = text.split()
+    for barcode in barcodes:
+        if set(barcode) - set(COLORS + UNKNOWN):
+            raise ValueError(f"unexpected character in barcode {barcode!r}")
+    return barcodes
+
+
+def instructions(barcode, length):
+    """Return instructions of the given length that print the barcode, or None.
+
+    The printer repeats its instructions, so instruction i prints positions
+    i, i + length, i + 2 * length... All the known colors at these positions
+    must be the same. An instruction that no known color constrains is left
+    as "?": any color will do.
+    """
+    program = [UNKNOWN] * length
+    for position, color in enumerate(barcode):
+        if color == UNKNOWN:
+            continue
+        slot = position % length
+        if program[slot] == UNKNOWN:
+            program[slot] = color
+        elif program[slot] != color:
+            return None  # two different known colors would share one instruction
+    return "".join(program)
+
+
+def fewest_instructions(barcode):
+    """Smallest number of instructions that prints the barcode.
+
+    A length that works does not make the next one work (see the explanation
+    page), so every length is tried in increasing order. The barcode's own
+    length always works. Each try usually stops at the first conflict, early
+    in the second row of the folded barcode. An empty barcode needs none.
+    """
+    lengths = range(1, len(barcode) + 1)
+    return next((n for n in lengths if instructions(barcode, n) is not None), 0)
+
+
+def part1(barcodes):
+    return sum(fewest_instructions(barcode) for barcode in barcodes)
+
+
+def part2(barcodes):
+    """The lines are pieces of a single barcode: join them, then solve once."""
+    return fewest_instructions("".join(barcodes))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day04.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    barcodes = parse(path.read_text())
+    print("Part 1:", part1(barcodes))
+    print("Part 2:", part2(barcodes))
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day04.txt</code>:</p>
+<pre><code>python3 days/day04/solution.py</code></pre>
+
+      <h2 id="cost">How much work does it take?</h2>
+      <p>The <strong>complexity</strong> of an algorithm describes how its running time grows with the size of its input; it is written <var>O</var>(…), keeping only the dominant term. Let <var>L</var> be the length of a barcode.</p>
+      <ul>
+        <li>A call to <code>instructions</code> reads the barcode once: <var>O</var>(<var>L</var>).</li>
+        <li><code>fewest_instructions</code> makes at most <var>L</var> calls, hence <var>O</var>(<var>L</var>²) in the worst case, reached when the minimum is <var>L</var> and conflicts appear late.</li>
+        <li>If the answer is <var>N</var> and each failed try stops at the start of the second row, as observed in part&nbsp;2, the cost is rather of the order of <var>N</var>²/2&nbsp;+&nbsp;<var>L</var>.</li>
+        <li>Apart from the input itself, the memory used is limited to the program being built, of size at most <var>L</var>. In part&nbsp;2, <code>"".join</code> also builds a copy of the input as a single string.</li>
+      </ul>
+      <p>The input used to write this page holds 4,021 barcodes of 2 to 8 colours, about two thirds of whose positions are unreadable. For part&nbsp;1, <var>L</var>² is at most 64, and the list is processed in a few hundredths of a second. Figure&nbsp;3 shows how the minimum numbers are distributed: more than half of the barcodes need a single instruction, because their readable colours are all the same (or absent).</p>
+
+      <figure class="figure" id="fig-stats">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Number of barcodes by minimum number of instructions, on a real input of 4,021 barcodes.</figcaption>
+      </figure>
+
+      <div class="note">
+        <span class="label">Faster methods?</span>
+        <p>Without wildcards, there are algorithms that find the smallest period of a string in <var>O</var>(<var>L</var>), such as the one that computes the “prefix function” of Knuth, Morris and Pratt. They rely on the transitivity of equality, which wildcards destroy, as we saw above. For part&nbsp;2, the plain search is more than enough, thanks to the early stop at the first conflict.</p>
+      </div>
+
+      <h2 id="edge-cases">Edge cases</h2>
+      <h3>A completely unreadable barcode</h3>
+      <p>No colour goes into the program; a single instruction is enough, and it stays free (<code>"?"</code>). The printer of course needs an actual colour: any one will do, and the answer depends only on the number of instructions.</p>
+      <h3>A single colour</h3>
+      <p>A barcode of one cell needs one instruction; <code>range(1, 2)</code> contains only 1, which always works.</p>
+      <h3>Blank lines and unexpected characters</h3>
+      <p><code>text.split()</code> splits the input on spaces and line breaks and ignores blank lines, including the last one. A character other than the six colours and <code>?</code> probably means the input was copied incorrectly: <code>parse</code> then raises a <code>ValueError</code> instead of silently treating it as a colour.</p>
+      <h3>An empty list</h3>
+      <p>The sum of an empty sequence is 0, which is what <code>part1</code> returns. For part&nbsp;2, the joined barcode is empty, and the default value of <code>next</code> also gives 0.</p>
+      <h3>Badly split pieces</h3>
+      <p>In part&nbsp;2, the line breaks carry no meaning: <code>parse</code> splits the input, then <code>"".join</code> glues the pieces back in order. Stray spaces in the middle of a line would be removed in the same way, which matches the intent of the puzzle.</p>
+
+      <h2 id="try">Try it with your data</h2>
+      <p>You can paste your own list of barcodes here. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere. The first result treats each line separately (part&nbsp;1), the second joins them end to end (part&nbsp;2). For the first 50 lines, the table shows the program found, where <code>?</code> marks a free instruction.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Answers to both parts, and details line by line.</figcaption>
+      </figure>
+
+      <h2 id="exercises">Going further</h2>
+      <ol>
+        <li><strong>Concrete programs.</strong> Change <code>instructions</code> so that it replaces each free instruction with an actual colour. Which choice makes the program easiest to read?</li>
+        <li><strong>How many minimal programs?</strong> For a given barcode, how many instruction sequences of minimum length reproduce it? Express this number in terms of the program returned by <code>instructions</code>.</li>
+        <li><strong>Multiples.</strong> Write a test that checks, on random barcodes, that if <var>n</var> works then all its multiples up to <var>L</var> work too. Find a barcode for which <var>n</var> and <var>n</var>&nbsp;+&nbsp;1 work but <var>n</var>&nbsp;+&nbsp;2 does not.</li>
+        <li><strong>The worst case.</strong> What is the smallest number of readable colours a barcode of length 8 must contain to require 8 instructions? Start by searching by hand, then check with a program that tries every possible set of positions.</li>
+        <li><strong>Measuring the early stop.</strong> Change <code>instructions</code> so that it counts the positions read before stopping, and plot that number against <var>n</var> for your own part&nbsp;2 input. What happens to the curve if half of the readable colours are randomly replaced by <code>?</code>?</li>
+        <li><strong>Without wildcards.</strong> For barcodes without <code>?</code>, implement the prefix function of Knuth, Morris and Pratt and derive the smallest period from it. Compare the results with <code>fewest_instructions</code>, then show on an example why the method fails with wildcards.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Day navigation"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day04.js"></script>
+</body>
+</html>

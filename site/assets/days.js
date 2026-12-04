@@ -33,5 +33,14 @@ window.AOC = {
         en: "Counting the squares whose corners are trees by starting from one side, then turning that side a quarter turn to find the tilted squares.",
       },
     },
+    {
+      day: 4,
+      stars: 2,
+      title: { fr: "Le quai périlleux", en: "Perilous Pier" },
+      summary: {
+        fr: "Trouver le plus court motif qui, répété, reproduit un code-barres aux couleurs en partie illisibles, en le repliant en colonnes ; puis le faire sur un code-barres de plusieurs milliers de couleurs.",
+        en: "Finding the shortest pattern that, repeated, reproduces a barcode with partly unreadable colours, by folding it into columns; then doing so on a barcode thousands of colours long.",
+      },
+    },
   ],
 };

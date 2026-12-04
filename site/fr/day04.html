@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 4 · Le quai périlleux — Advent of Code 2026</title>
+  <meta name="description" content="Trouver le plus petit motif qui, répété, reproduit un code-barres partiellement illisible : explication pas à pas de la solution du jour 4.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="4">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 4 · 4 décembre 2026</p>
+    <h1>Le quai périlleux</h1>
+    <p class="original">Titre original : « Perilous Pier »</p>
+    <p class="lead">Une imprimante reçoit une courte suite de couleurs et la répète jusqu'à obtenir un code-barres de la longueur voulue. Pour chaque code-barres, dont certaines couleurs sont illisibles, il faut trouver la suite la plus courte qui le reproduit. En écrivant le code-barres sur plusieurs lignes, on voit apparaître une condition simple à vérifier, colonne par colonne ; il ne reste qu'à essayer les longueurs dans l'ordre. La seconde partie applique la même méthode à un code-barres de plusieurs milliers de couleurs, ce qui oblige à regarder de près le coût de la recherche.</p>
+    <ul class="tags"><li>chaînes de caractères</li><li>modulo</li><li>périodicité</li><li>caractère joker</li><li>recherche exhaustive</li><li>complexité</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Les codes-barres des conteneurs d'un port ont été abîmés et doivent être réimprimés. Chaque code-barres est une suite de couleurs parmi six : rouge (<code>r</code>), orange (<code>o</code>), jaune (<code>y</code>), vert (<code>g</code>), bleu (<code>b</code>) et violet (<code>v</code>). Les couleurs qu'on ne parvient plus à lire sont remplacées par un point d'interrogation (<code>?</code>). L'entrée du puzzle contient un code-barres par ligne.</p>
+      <p>L'imprimante fonctionne d'une manière particulière. On lui fournit une suite d'<strong>instructions</strong>, chacune étant une couleur ; elle imprime ces couleurs dans l'ordre, puis recommence au début, et ainsi de suite jusqu'à atteindre la longueur du code-barres. Ce qui dépasse est coupé. Chaque instruction est payante : on veut donc, pour chaque code-barres, le plus petit nombre d'instructions qui produise toutes les couleurs lisibles à leur place. Les positions illisibles peuvent recevoir n'importe quelle couleur. La réponse est la somme de ces nombres minimaux.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>Le premier code-barres de l'exemple est <code>rgbrgbrgbr</code>. Avec les trois instructions <code>rgb</code>, l'imprimante produit <code>rgb</code>, <code>rgb</code>, <code>rgb</code>, puis le début d'une quatrième répétition, <code>r</code>, et s'arrête à dix couleurs. Deux instructions ne suffiraient pas, une non plus : le minimum est 3.</p>
+      <p>Avec <var>n</var> instructions, quelle instruction imprime la position <var>i</var> du code-barres (en numérotant à partir de 0)&nbsp;? Les positions 0 à <var>n</var>&nbsp;−&nbsp;1 sont imprimées par les instructions 0 à <var>n</var>&nbsp;−&nbsp;1, puis la position <var>n</var> par l'instruction 0 à nouveau, et ainsi de suite. L'instruction utilisée est le reste de la division de <var>i</var> par <var>n</var>, noté <var>i</var>&nbsp;mod&nbsp;<var>n</var> et écrit <code>i % n</code> en Python. Le <a href="day02.html">jour&nbsp;2</a> employait déjà ce <strong>modulo</strong> pour parcourir un motif qui se répète.</p>
+      <p>Une façon commode de visualiser cette règle consiste à écrire le code-barres sur des lignes de <var>n</var> cases. Les positions 0 à <var>n</var>&nbsp;−&nbsp;1 forment la première ligne, les suivantes la deuxième, etc. Toutes les cases d'une même colonne ont alors le même reste modulo <var>n</var> : elles sont imprimées par la même instruction. La question « <var>n</var> instructions suffisent-elles&nbsp;? » devient :</p>
+      <div class="note">
+        <span class="label">Condition</span>
+        <p>Dans chaque colonne, toutes les couleurs lisibles doivent être identiques.</p>
+      </div>
+      <p>Si c'est le cas, chaque instruction reçoit la couleur lisible de sa colonne ; une colonne qui ne contient que des <code>?</code> laisse son instruction libre. Si une colonne contient deux couleurs lisibles différentes, aucune instruction ne peut imprimer les deux, et <var>n</var> instructions ne suffisent pas.</p>
+      <p>La figure&nbsp;1 applique ce procédé aux codes-barres de l'exemple. On peut faire varier <var>n</var> et observer les colonnes en conflit.</p>
+
+      <figure class="figure wide" id="fig-fold">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Un code-barres écrit sur des lignes de <var>n</var> cases. Les numéros au-dessus des colonnes sont ceux des instructions ; la dernière ligne, sous le trait, donne l'instruction de chaque colonne. Les cases en pointillés sont imprimées puis coupées. Le dernier code-barres, <code>o?v</code>, ne fait pas partie de l'énoncé : il sert plus bas.</figcaption>
+      </figure>
+
+      <p>Les exemples de l'énoncé se lisent bien de cette façon.</p>
+      <ul>
+        <li><code>?rv</code> avec <var>n</var>&nbsp;=&nbsp;2 : la colonne 0 contient <code>?</code> et <code>v</code>, la colonne 1 contient <code>r</code>. Les instructions <code>vr</code> conviennent.</li>
+        <li><code>o??v???y</code> avec <var>n</var>&nbsp;=&nbsp;5 : les colonnes contiennent respectivement <code>o</code>, rien, <code>y</code>, <code>v</code> et rien. Le programme est <code>o?yv?</code>, où les deux <code>?</code> sont des instructions libres ; l'énoncé propose <code>ovyvo</code>, qui en est un cas particulier.</li>
+        <li><code>???</code> : aucune couleur lisible, aucune contrainte. Une seule instruction, de n'importe quelle couleur, suffit.</li>
+      </ul>
+      <p>Une suite qui se répète ainsi avec <var>n</var> éléments est dite <strong>périodique</strong>, de <strong>période</strong> <var>n</var>. Le problème revient à chercher la plus petite période compatible avec les couleurs lisibles, les <code>?</code> jouant le rôle de <strong>jokers</strong> : des caractères qui peuvent prendre n'importe quelle valeur.</p>
+
+      <h2 id="tester" data-toc="Tester une longueur">Tester un nombre d'instructions</h2>
+      <p>Traduisons la condition en code. Pour un nombre <code>length</code> d'instructions, on prépare un programme de <code>length</code> cases, toutes libres au départ, puis on parcourt le code-barres. Chaque couleur lisible est rangée dans la case <code>position % length</code> : si la case est libre, elle prend cette couleur ; si elle contient déjà la même couleur, rien ne change ; si elle contient une autre couleur, la colonne est en conflit et on peut s'arrêter.</p>
+<pre><code class="language-python">
+def instructions(barcode, length):
+    program = [UNKNOWN] * length
+    for position, color in enumerate(barcode):
+        if color == UNKNOWN:
+            continue
+        slot = position % length
+        if program[slot] == UNKNOWN:
+            program[slot] = color
+        elif program[slot] != color:
+            return None
+    return "".join(program)
+</code></pre>
+      <p><code>UNKNOWN</code> est une constante qui vaut <code>"?"</code>. L'expression <code>[UNKNOWN] * length</code> crée une liste de <code>length</code> éléments, tous égaux à <code>"?"</code> ; on utilise une liste plutôt qu'une chaîne, car les chaînes de Python ne sont pas modifiables case par case. La fonction renvoie le programme sous forme de chaîne, ou <code>None</code> (la valeur qui représente « rien » en Python) si la longueur ne convient pas. Renvoyer le programme plutôt qu'un simple booléen ne coûte rien et permet de vérifier, dans les tests, que les instructions trouvées impriment bien le code-barres.</p>
+
+      <div class="note warn">
+        <span class="label">Un piège : comparer les voisins</span>
+        <p>Sans <code>?</code>, il suffirait de vérifier que chaque couleur est égale à celle qui se trouve <var>n</var> positions plus tôt, c'est-à-dire à sa voisine du dessus dans la figure&nbsp;1. Si chaque case est égale à sa voisine, toute la colonne est de la même couleur, de proche en proche.</p>
+        <p>Avec les jokers, ce raisonnement ne tient plus. Prenons <code>o?v</code> et une seule instruction : <code>o</code> est compatible avec <code>?</code>, <code>?</code> est compatible avec <code>v</code>, et pourtant <code>o</code> et <code>v</code> ne peuvent pas être imprimés par la même instruction. La relation « est compatible avec » n'est pas <strong>transitive</strong> : de « A compatible avec B » et « B compatible avec C », on ne peut pas déduire « A compatible avec C ». Le programme construit par <code>instructions</code> évite ce piège, car chaque couleur est comparée à la couleur retenue pour toute la colonne, et non à sa seule voisine. Le dernier bouton de la figure&nbsp;1 montre ce cas.</p>
+      </div>
+
+      <h2 id="minimum" data-toc="Le plus petit nombre">Trouver le plus petit nombre</h2>
+      <p>Pour un code-barres de longueur <var>L</var>, <var>L</var> instructions suffisent toujours : chaque colonne ne contient alors qu'une case. Le minimum est donc compris entre 1 et <var>L</var>, et il suffit d'essayer ces valeurs dans l'ordre croissant et de s'arrêter à la première qui convient :</p>
+<pre><code class="language-python">
+def fewest_instructions(barcode):
+    return next(n for n in range(1, len(barcode) + 1) if instructions(barcode, n) is not None)
+</code></pre>
+      <p>L'expression entre parenthèses est une <strong>expression génératrice</strong> : elle produit, à la demande, les valeurs de <var>n</var> qui conviennent. La fonction <code>next</code> en demande une seule, la première, et le calcul s'arrête là ; les valeurs suivantes ne sont jamais testées. Comme <var>n</var>&nbsp;=&nbsp;<var>L</var> convient toujours, <code>next</code> trouve forcément une valeur, du moins pour un code-barres non vide.</p>
+
+      <h3>Pourquoi ne pas chercher plus astucieusement&nbsp;?</h3>
+      <p>Quand on cherche la plus petite valeur qui vérifie une condition, on peut parfois procéder par <strong>dichotomie</strong> : tester une valeur au milieu de l'intervalle, puis ne garder que la moitié où se trouve la réponse. Cela suppose que la condition soit <strong>monotone</strong>, c'est-à-dire que, si elle est vraie pour <var>n</var>, elle le soit aussi pour toutes les valeurs plus grandes. Ce n'est pas le cas ici. Pour <code>o??v???y</code>, la figure&nbsp;1 montre que 5 et 6 instructions conviennent, mais pas 7 : avec 7 colonnes, la position 7 retombe dans la colonne 0, et <code>y</code> se retrouve sous <code>o</code>.</p>
+      <p>On peut en revanche démontrer une propriété plus faible. Si <var>n</var> convient, alors 2<var>n</var>, 3<var>n</var>, etc. conviennent aussi, tant qu'ils ne dépassent pas <var>L</var>. En effet, deux positions qui ont le même reste modulo 2<var>n</var> ont aussi le même reste modulo <var>n</var> : chaque colonne de la grille à 2<var>n</var> colonnes est une partie d'une colonne de la grille à <var>n</var> colonnes, et ne peut donc pas contenir de conflit. Cette propriété ne suffit pas pour accélérer la recherche, et les codes-barres de l'entrée sont courts : l'essai de toutes les longueurs est la solution la plus simple, et elle est assez rapide.</p>
+
+      <h3>La somme</h3>
+<pre><code class="language-python">
+def part1(barcodes):
+    return sum(fewest_instructions(barcode) for barcode in barcodes)
+</code></pre>
+      <p>Sur l'exemple, on obtient 3&nbsp;+&nbsp;2&nbsp;+&nbsp;5&nbsp;+&nbsp;4&nbsp;+&nbsp;1&nbsp;+&nbsp;1&nbsp;=&nbsp;16, la valeur annoncée par l'énoncé.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : un seul code-barres</h2>
+      <p>La liste n'en était pas une : les retours à la ligne se sont glissés par erreur dans un unique code-barres, très long. Il faut les retirer, puis trouver le plus petit nombre d'instructions qui reproduit ce code-barres.</p>
+      <p>L'énoncé donne un nouvel exemple de quatorze lignes. Mises bout à bout, elles forment un code-barres de 70 couleurs, qui demande au minimum 16 instructions. La figure&nbsp;2 le replie comme dans la figure&nbsp;1 ; la grille est plus grande, mais la condition est la même.</p>
+
+      <figure class="figure wide" id="fig-fold2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Le code-barres de l'exemple de la partie&nbsp;2, replié en lignes de <var>n</var> cases. Pour <var>n</var>&nbsp;=&nbsp;16, les colonnes 9 et 12 ne contiennent aucune couleur lisible : ce sont des instructions libres.</figcaption>
+      </figure>
+
+      <p>Le programme trouvé pour <var>n</var>&nbsp;=&nbsp;16 est <code>rrovbrgog?yy?vro</code>. L'énoncé propose <code>rrovbrgogryybvro</code>, qui remplit les deux instructions libres avec <code>r</code> et <code>b</code> ; n'importe quelle autre couleur conviendrait aussi.</p>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>Rien dans <code>instructions</code> ni dans <code>fewest_instructions</code> ne dépend de la longueur du code-barres. La partie&nbsp;2 se réduit donc à une ligne : joindre les morceaux avec <code>"".join</code>, qui colle les chaînes d'une liste sans séparateur, puis appeler la fonction de la partie&nbsp;1.</p>
+<pre><code class="language-python">
+def part2(barcodes):
+    return fewest_instructions("".join(barcodes))
+</code></pre>
+      <p>Une seule précaution : une entrée vide donne un code-barres vide, pour lequel <code>range(1, 1)</code> ne contient aucune valeur et <code>next</code> lèverait une erreur <code>StopIteration</code>. On donne donc à <code>next</code> une valeur par défaut, 0, renvoyée quand l'expression génératrice ne produit rien : un code-barres vide ne demande aucune instruction.</p>
+<pre><code class="language-python">
+def fewest_instructions(barcode):
+    lengths = range(1, len(barcode) + 1)
+    return next((n for n in lengths if instructions(barcode, n) is not None), 0)
+</code></pre>
+      <p>Les parenthèses supplémentaires autour de l'expression génératrice sont obligatoires dès qu'elle n'est plus le seul argument de la fonction.</p>
+
+      <h3>Est-ce assez rapide&nbsp;?</h3>
+      <p>La question se pose maintenant sérieusement. Dans l'entrée utilisée pour écrire cette page, le code-barres complet compte <var>L</var>&nbsp;=&nbsp;20&nbsp;000 couleurs, et la réponse est 1&nbsp;681. Si chaque essai parcourait tout le code-barres, il faudrait lire 1&nbsp;681&nbsp;×&nbsp;20&nbsp;000, soit environ 34&nbsp;millions de positions ; en Python, cela demanderait plusieurs secondes. La solution répond pourtant en moins d'un dixième de seconde.</p>
+      <p>La raison est l'arrêt au premier conflit. Pour un nombre <var>n</var> qui ne convient pas, la première ligne de la grille ne peut pas contenir de conflit, puisque chaque colonne n'y a qu'une case. Le conflit apparaît en revanche presque toujours au début de la deuxième ligne : dès qu'une position <var>n</var>&nbsp;+&nbsp;<var>k</var> et la position <var>k</var> sont toutes deux lisibles, elles ont de bonnes chances d'être de couleurs différentes. Sur cette entrée, le premier conflit est trouvé en moyenne une dizaine de positions après le début de la deuxième ligne, et jamais plus de 80 positions après. L'essai de <var>n</var> coûte donc environ <var>n</var> lectures, et la recherche entière environ 1&nbsp;+&nbsp;2&nbsp;+&nbsp;…&nbsp;+&nbsp;1&nbsp;681, soit 1,4&nbsp;million de lectures pour les essais qui échouent, plus 20&nbsp;000 pour le dernier, qui réussit.</p>
+      <p>Cette rapidité dépend des données. Un code-barres conçu pour que les conflits apparaissent tard, ou dont la réponse serait proche de <var>L</var>, ferait retomber la recherche dans le pire cas étudié plus bas.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties. La fonction <code>parse</code> découpe l'entrée en lignes et vérifie qu'elles ne contiennent que les six couleurs et le point d'interrogation (voir <a href="#cas-limites">Cas limites</a>).</p>
+      <div class="code-file">days/day04/solution.py</div>
+<!-- code:days/day04/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 4: Perilous Pier."""
+
+import sys
+from pathlib import Path
+
+COLORS = "roygbv"
+UNKNOWN = "?"
+
+
+def parse(text):
+    """Turn the list into barcodes, one per line."""
+    barcodes = text.split()
+    for barcode in barcodes:
+        if set(barcode) - set(COLORS + UNKNOWN):
+            raise ValueError(f"unexpected character in barcode {barcode!r}")
+    return barcodes
+
+
+def instructions(barcode, length):
+    """Return instructions of the given length that print the barcode, or None.
+
+    The printer repeats its instructions, so instruction i prints positions
+    i, i + length, i + 2 * length... All the known colors at these positions
+    must be the same. An instruction that no known color constrains is left
+    as "?": any color will do.
+    """
+    program = [UNKNOWN] * length
+    for position, color in enumerate(barcode):
+        if color == UNKNOWN:
+            continue
+        slot = position % length
+        if program[slot] == UNKNOWN:
+            program[slot] = color
+        elif program[slot] != color:
+            return None  # two different known colors would share one instruction
+    return "".join(program)
+
+
+def fewest_instructions(barcode):
+    """Smallest number of instructions that prints the barcode.
+
+    A length that works does not make the next one work (see the explanation
+    page), so every length is tried in increasing order. The barcode's own
+    length always works. Each try usually stops at the first conflict, early
+    in the second row of the folded barcode. An empty barcode needs none.
+    """
+    lengths = range(1, len(barcode) + 1)
+    return next((n for n in lengths if instructions(barcode, n) is not None), 0)
+
+
+def part1(barcodes):
+    return sum(fewest_instructions(barcode) for barcode in barcodes)
+
+
+def part2(barcodes):
+    """The lines are pieces of a single barcode: join them, then solve once."""
+    return fewest_instructions("".join(barcodes))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day04.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    barcodes = parse(path.read_text())
+    print("Part 1:", part1(barcodes))
+    print("Part 2:", part2(barcodes))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day04.txt</code> :</p>
+<pre><code>python3 days/day04/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>La <strong>complexité</strong> d'un algorithme décrit comment son temps de calcul croît avec la taille de l'entrée ; on la note <var>O</var>(…) en ne gardant que le terme qui domine. Notons <var>L</var> la longueur d'un code-barres.</p>
+      <ul>
+        <li>Un appel à <code>instructions</code> parcourt le code-barres une fois : <var>O</var>(<var>L</var>).</li>
+        <li><code>fewest_instructions</code> fait au plus <var>L</var> appels, soit <var>O</var>(<var>L</var>²) dans le pire des cas, atteint quand le minimum vaut <var>L</var> et que les conflits apparaissent tard.</li>
+        <li>Si la réponse vaut <var>N</var> et que chaque essai qui échoue s'arrête au début de la deuxième ligne, comme on l'a observé dans la partie&nbsp;2, le coût est plutôt de l'ordre de <var>N</var>²/2&nbsp;+&nbsp;<var>L</var>.</li>
+        <li>La mémoire utilisée, en dehors de l'entrée elle-même, se limite au programme en cours de construction, de taille au plus <var>L</var>. Dans la partie&nbsp;2, <code>"".join</code> construit en plus une copie de l'entrée en une seule chaîne.</li>
+      </ul>
+      <p>L'entrée utilisée pour écrire cette page contient 4&nbsp;021 codes-barres, de 2 à 8 couleurs, dont environ deux tiers des positions sont illisibles. Pour la partie&nbsp;1, <var>L</var>² vaut au plus 64, et la liste est traitée en quelques centièmes de seconde. La figure&nbsp;3 montre la répartition des minimums : plus de la moitié des codes-barres n'ont besoin que d'une instruction, parce que leurs couleurs lisibles sont toutes identiques (ou absentes).</p>
+
+      <figure class="figure" id="fig-stats">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Nombre de codes-barres selon le nombre minimal d'instructions, sur une entrée réelle de 4&nbsp;021 codes-barres.</figcaption>
+      </figure>
+
+      <div class="note">
+        <span class="label">Des méthodes plus rapides&nbsp;?</span>
+        <p>Sans joker, il existe des algorithmes qui trouvent la plus petite période d'une chaîne en <var>O</var>(<var>L</var>), comme celui qui calcule la « fonction préfixe » de Knuth, Morris et Pratt. Ils reposent sur la transitivité de l'égalité, que les jokers font disparaître, comme on l'a vu plus haut. Pour la partie&nbsp;2, la recherche simple suffit largement, grâce à l'arrêt au premier conflit.</p>
+      </div>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Un code-barres entièrement illisible</h3>
+      <p>Aucune couleur n'est rangée dans le programme ; une seule instruction suffit, et elle reste libre (<code>"?"</code>). L'imprimante a bien sûr besoin d'une vraie couleur : n'importe laquelle convient, et la réponse ne dépend que du nombre d'instructions.</p>
+      <h3>Une seule couleur</h3>
+      <p>Un code-barres d'une seule case demande une instruction ; <code>range(1, 2)</code> ne contient que 1, qui convient toujours.</p>
+      <h3>Lignes vides et caractères inattendus</h3>
+      <p><code>text.split()</code> découpe l'entrée sur les espaces et les retours à la ligne, et ignore les lignes vides, y compris la dernière. Un caractère autre que les six couleurs et <code>?</code> signale probablement une entrée mal copiée : <code>parse</code> lève alors une <code>ValueError</code> plutôt que de le traiter silencieusement comme une couleur.</p>
+      <h3>Une liste vide</h3>
+      <p>La somme d'une suite vide vaut 0, et c'est ce que renvoie <code>part1</code>. Pour la partie&nbsp;2, le code-barres joint est vide, et la valeur par défaut de <code>next</code> donne également 0.</p>
+      <h3>Des morceaux mal découpés</h3>
+      <p>Dans la partie&nbsp;2, les retours à la ligne n'ont aucune signification : <code>parse</code> découpe l'entrée, puis <code>"".join</code> recolle les morceaux dans l'ordre. Des espaces parasites au milieu d'une ligne seraient retirés de la même façon, ce qui correspond à l'intention de l'énoncé.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre liste de codes-barres. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée. Le premier résultat traite chaque ligne séparément (partie&nbsp;1), le second les met bout à bout (partie&nbsp;2). Le tableau affiche, pour les 50 premières lignes, le programme trouvé, où <code>?</code> désigne une instruction libre.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Réponses des deux parties et détail par ligne.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Des programmes concrets.</strong> Modifiez <code>instructions</code> pour qu'elle remplace chaque instruction libre par une couleur réelle. Quel choix rend le programme le plus lisible&nbsp;?</li>
+        <li><strong>Combien de programmes minimaux&nbsp;?</strong> Pour un code-barres donné, combien existe-t-il de suites d'instructions de longueur minimale qui le reproduisent&nbsp;? Exprimez ce nombre à partir du programme renvoyé par <code>instructions</code>.</li>
+        <li><strong>Les multiples.</strong> Écrivez un test qui vérifie, sur des codes-barres aléatoires, que si <var>n</var> convient, alors tous ses multiples inférieurs ou égaux à <var>L</var> conviennent aussi. Trouvez un code-barres pour lequel <var>n</var> et <var>n</var>&nbsp;+&nbsp;1 conviennent mais pas <var>n</var>&nbsp;+&nbsp;2.</li>
+        <li><strong>Le pire cas.</strong> Quel est le plus petit nombre de couleurs lisibles qu'un code-barres de longueur 8 doit contenir pour exiger 8 instructions&nbsp;? Commencez par chercher à la main, puis vérifiez avec un programme qui essaie toutes les positions possibles.</li>
+        <li><strong>Mesurer l'arrêt précoce.</strong> Modifiez <code>instructions</code> pour qu'elle compte les positions lues avant de s'arrêter, et tracez ce nombre en fonction de <var>n</var> sur votre propre entrée de la partie&nbsp;2. Que devient la courbe si l'on remplace au hasard la moitié des couleurs lisibles par <code>?</code>&nbsp;?</li>
+        <li><strong>Sans joker.</strong> Pour des codes-barres sans <code>?</code>, implémentez la fonction préfixe de Knuth, Morris et Pratt et déduisez-en la plus petite période. Comparez les résultats avec <code>fewest_instructions</code>, puis montrez sur un exemple pourquoi la méthode échoue avec des jokers.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day04.js"></script>
+</body>
+</html>

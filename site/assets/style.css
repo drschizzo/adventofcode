@@ -691,3 +691,33 @@ svg.forest .label { fill: var(--ink-faint); font-size: 9px; text-anchor: middle;
 .counters b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .toggle { display: inline-flex; align-items: center; gap: .4rem; font-size: .82rem; color: var(--ink-soft); cursor: pointer; }
 .toggle input { accent-color: var(--accent); }
+
+/* --- Jour 4 : codes-barres repliés en colonnes --------------------------- */
+.barcode-wrap { overflow: auto; max-height: 28rem; margin: .25rem 0 .5rem; }
+svg.barcode { display: block; height: auto; margin: 0 auto; font-family: var(--font-mono); max-width: 100%; }
+svg.barcode .cell rect { fill: var(--wp, var(--surface-2)); stroke: var(--surface); stroke-width: 2; }
+svg.barcode .cell text { fill: var(--wp-text, var(--wp-ink)); font-size: 14px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+svg.barcode .cell.unk rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+svg.barcode .cell.unk text { fill: var(--ink-faint); font-weight: 400; }
+svg.barcode .cell.pad rect { fill: none; stroke: var(--line); stroke-dasharray: 3 3; stroke-width: 1; }
+svg.barcode .cell.pad text { fill: var(--ink-faint); font-weight: 400; font-size: 11px; }
+svg.barcode .col.bad { fill: var(--hl-soft); }
+svg.barcode .col.bad-line { stroke: var(--hl); stroke-width: 2; fill: none; }
+svg.barcode .instr rect { stroke: var(--ink); stroke-width: 2; }
+svg.barcode .instr.free rect { fill: var(--surface); stroke: var(--ink-soft); stroke-dasharray: 4 3; }
+svg.barcode .instr.free text { fill: var(--ink-soft); }
+svg.barcode .instr.bad rect { fill: var(--surface); stroke: var(--hl); }
+svg.barcode .instr.bad text { fill: var(--hl); }
+svg.barcode .label { fill: var(--ink-faint); font-size: 9px; text-anchor: middle; dominant-baseline: central; }
+svg.barcode .side { fill: var(--ink-soft); font-size: 10px; font-family: var(--font-ui); text-anchor: end; dominant-baseline: central; }
+svg.barcode .sep { stroke: var(--ink-faint); stroke-width: 1; }
+.chip.ok { border-color: var(--accent); color: var(--accent); }
+.chip.ko { border-color: var(--hl); color: var(--hl); text-decoration: line-through; }
+.chip.ok.current, .chip.ko.current { color: #fff; text-decoration: none; }
+.chip.ok.current { background: var(--accent); border-color: var(--accent); }
+.chip.best { font-weight: 700; }
+table.codes { border-collapse: collapse; width: 100%; font-size: .85rem; margin-top: .6rem; }
+table.codes th, table.codes td { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid var(--line); }
+table.codes th { font-family: var(--font-ui); font-weight: 500; color: var(--ink-soft); font-size: .75rem; }
+table.codes td { font-family: var(--font-mono); }
+table.codes td.n { text-align: right; font-variant-numeric: tabular-nums; }
