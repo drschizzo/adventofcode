@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 5 · L'usine rythmique — Advent of Code 2026</title>
+  <meta name="description" content="Trouver tous les nombres qu'un micro-ondes aux boutons étranges peut afficher en trois appuis : explication pas à pas de la solution du jour 5.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="5">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 5 · 5 décembre 2026</p>
+    <h1>L'usine rythmique</h1>
+    <p class="original">Titre original : « Rhythmic Factory »</p>
+    <p class="lead">Un micro-ondes affiche un nombre, et chacun de ses boutons transforme ce nombre d'une manière inhabituelle : ajouter des chiffres, multiplier, diviser, remplacer un chiffre par un autre, passer en octal, effacer. Il faut trouver tous les nombres qu'on peut afficher en trois appuis au plus. On commence par essayer toutes les séquences de boutons, puis on remarque que beaucoup d'entre elles aboutissent au même nombre, et on explore plutôt les nombres, appui par appui. Dans la seconde partie, le nombre d'appuis n'est plus limité, mais l'écran n'affiche que quatre chiffres ; la même exploration s'applique, et cette limite garantit qu'elle se termine.</p>
+    <ul class="tags"><li>fonctions</li><li>fermetures</li><li>expressions régulières</li><li>ensembles</li><li>parcours en largeur</li><li>octal</li><li>terminaison</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Un micro-ondes affiche un nombre entier, 0 au départ. Ses boutons (l'entrée du puzzle, sur une ligne) modifient ce nombre ; ils sont de six sortes, où <var>A</var> et <var>B</var> désignent des nombres écrits sur le bouton :</p>
+      <ul>
+        <li><code>[A]</code> écrit les chiffres de <var>A</var> à la droite du nombre affiché (si l'écran affiche 0, il est remplacé par <var>A</var>) ;</li>
+        <li><code>[*A]</code> multiplie le nombre par <var>A</var> ;</li>
+        <li><code>[/A]</code> le divise par <var>A</var>, en arrondissant vers le bas ;</li>
+        <li><code>[A-&gt;B]</code> remplace, dans l'écriture du nombre, chaque occurrence de <var>A</var> par <var>B</var> ;</li>
+        <li><code>[oct]</code> remplace le nombre par les chiffres de son écriture en base 8 ;</li>
+        <li><code>[bksp]</code> efface le chiffre le plus à droite (un nombre d'un seul chiffre devient 0).</li>
+      </ul>
+      <p>Il faut trouver tous les nombres qu'on peut afficher en appuyant au plus trois fois sur des boutons, et donner leur somme, chaque nombre n'étant compté qu'une fois.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>L'exemple de l'énoncé comporte six boutons : <code>[9] [*9] [/2] [1-&gt;9] [oct] [bksp]</code>. La figure&nbsp;1 les reproduit. On peut appuyer jusqu'à trois fois, puis remettre l'écran à 0 et recommencer ; les nombres de la liste de l'énoncé qu'on a déjà obtenus sont entourés.</p>
+
+      <figure class="figure" id="fig-oven">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Le micro-ondes de l'exemple. Sous l'écran, les 22 nombres que l'énoncé dit atteignables en trois appuis au plus.</figcaption>
+      </figure>
+
+      <p>Quelques essais suffisent pour faire deux constats.</p>
+      <p>Le premier concerne le début : sur 0, presque tous les boutons sont sans effet. <code>[*9]</code> donne 0&nbsp;×&nbsp;9&nbsp;=&nbsp;0, <code>[/2]</code> donne 0, <code>[bksp]</code> laisse 0, <code>[oct]</code> aussi (0 s'écrit 0 en base 8), et <code>[1-&gt;9]</code> ne trouve aucun 1 à remplacer. Seul <code>[9]</code> change l'écran. Le premier appui utile est donc toujours <code>[9]</code>.</p>
+      <p>Le second est que des séquences différentes mènent souvent au même nombre. <code>[9][bksp]</code>, <code>[*9]</code> et la séquence vide donnent tous 0 ; <code>[9][1-&gt;9]</code> et <code>[9]</code> donnent tous deux 9. Avec six boutons, il existe 1&nbsp;+&nbsp;6&nbsp;+&nbsp;36&nbsp;+&nbsp;216&nbsp;=&nbsp;259 séquences de trois appuis au plus (la séquence vide comprise), mais elles ne produisent que 22 nombres différents. C'est ce second constat qui guidera la solution.</p>
+
+      <div class="note">
+        <span class="label">L'écriture en base 8</span>
+        <p>Écrire un nombre en <strong>base 8</strong> (ou <strong>octal</strong>), c'est le décomposer en puissances de 8 plutôt qu'en puissances de 10. Ainsi 123&nbsp;=&nbsp;1&nbsp;×&nbsp;64&nbsp;+&nbsp;7&nbsp;×&nbsp;8&nbsp;+&nbsp;3 s'écrit <code>173</code> en base 8. Le bouton <code>[oct]</code> lit ensuite ces chiffres comme s'ils formaient un nombre décimal : l'écran passe de 123 à 173. Ce n'est donc pas une simple conversion : la valeur affichée change. Pour 9&nbsp;=&nbsp;1&nbsp;×&nbsp;8&nbsp;+&nbsp;1, on obtient 11, puis, pour 11&nbsp;=&nbsp;1&nbsp;×&nbsp;8&nbsp;+&nbsp;3, on obtient 13 : c'est la séquence <code>[9][oct][oct]</code> de la liste.</p>
+      </div>
+
+      <h2 id="boutons" data-toc="Des boutons aux fonctions">Des boutons aux fonctions</h2>
+      <p>Ce que fait un bouton ne dépend que du nombre affiché : on lui donne un nombre, il en rend un autre. C'est exactement ce qu'on appelle une <strong>fonction</strong>. On peut donc représenter chaque bouton par une fonction Python qui prend la valeur affichée et renvoie la nouvelle. Pour <code>[*9]</code>, ce serait :</p>
+<pre><code class="language-python">
+lambda value: value * 9
+</code></pre>
+      <p>Le mot-clé <code>lambda</code> crée une fonction sans nom, réduite à une expression : ici, celle qui à <code>value</code> associe <code>value * 9</code>. Une fois l'entrée lue, la liste des boutons devient une liste de fonctions, et appuyer sur un bouton revient à écrire <code>value = press(value)</code>, quelle que soit la sorte de bouton. Le reste du programme n'aura plus besoin de savoir à quoi ressemble chaque bouton.</p>
+
+      <h3>Des chiffres ou un nombre&nbsp;?</h3>
+      <p>Trois boutons s'expriment directement avec l'arithmétique des entiers. <code>[*A]</code> est une multiplication. <code>[/A]</code> est la <strong>division entière</strong>, notée <code>//</code> en Python, qui arrondit vers le bas : <code>118 // 7</code> vaut 16. <code>[bksp]</code> retire le chiffre des unités, ce qui revient aussi à diviser par 10 : <code>26 // 10</code> vaut 2, et <code>2 // 10</code> vaut 0, comme le demande l'énoncé pour un nombre d'un seul chiffre.</p>
+      <p>Les trois autres travaillent sur l'<em>écriture</em> du nombre, c'est-à-dire sur la chaîne de ses chiffres. On convertit le nombre en chaîne avec <code>str</code>, on transforme la chaîne, puis on la reconvertit en nombre avec <code>int</code> :</p>
+      <ul>
+        <li><code>[A]</code> : <code>int(str(value) + digits)</code>. Si l'écran affiche 0, l'énoncé demande de remplacer le 0 plutôt que d'écrire à sa suite ; on renvoie alors simplement <code>int(digits)</code>.</li>
+        <li><code>[A-&gt;B]</code> : <code>int(str(value).replace(old, new))</code>. La méthode <code>replace</code> remplace toutes les occurrences de la chaîne <code>old</code>.</li>
+        <li><code>[oct]</code> : <code>int(format(value, "o"))</code>. Le format <code>"o"</code> produit l'écriture en base 8, sans le préfixe <code>0o</code> qu'ajouterait la fonction <code>oct</code>.</li>
+      </ul>
+      <p>La reconversion par <code>int</code> règle un détail : un remplacement peut créer des zéros en tête. Sur 10, le bouton <code>[1-&gt;0]</code> produit la chaîne <code>"00"</code>, que <code>int</code> lit comme 0. C'est bien ce qu'afficherait un écran qui montre des nombres.</p>
+      <p>Pour la même raison, les nombres <var>A</var> et <var>B</var> lus sur les boutons sont conservés sous forme de chaînes. Un bouton <code>[05]</code>, s'il existait, devrait écrire deux chiffres, <code>0</code> puis <code>5</code>, et non le nombre 5 ; et <code>[12-&gt;3]</code> doit chercher la suite de chiffres <code>12</code>.</p>
+
+      <h3>Construire les fonctions</h3>
+      <p>On réunit ces cas dans une fonction <code>button</code> qui reçoit la description d'un bouton et renvoie la fonction correspondante :</p>
+<pre><code class="language-python">
+def button(digits, factor, divisor, old, new, octal, backspace):
+    if digits is not None:
+        return lambda value: int(str(value) + digits) if value else int(digits)
+    if factor is not None:
+        return lambda value: value * int(factor)
+    if divisor is not None:
+        return lambda value: value // int(divisor)
+    if old is not None:
+        return lambda value: int(str(value).replace(old, new))
+    if octal is not None:
+        return lambda value: int(format(value, "o"))
+    return lambda value: value // 10
+</code></pre>
+      <p>Chaque <code>lambda</code> utilise une variable de <code>button</code>, comme <code>factor</code>, qui n'existe plus une fois <code>button</code> terminée. Python la conserve pourtant : une fonction créée à l'intérieur d'une autre garde l'accès aux variables de celle-ci. On appelle ce couple d'une fonction et des variables qu'elle a capturées une <strong>fermeture</strong>.</p>
+
+      <div class="note warn">
+        <span class="label">Pourquoi une fonction séparée</span>
+        <p>Une fermeture capture une <em>variable</em>, pas sa valeur au moment de la création. Si l'on écrivait les <code>lambda</code> directement dans la boucle qui lit les boutons, elles partageraient toutes la même variable de boucle, et, une fois la boucle finie, toutes verraient la valeur du dernier bouton. En passant par <code>button</code>, chaque appel crée ses propres variables, et chaque fonction garde les siennes.</p>
+      </div>
+
+      <h3>Lire l'entrée</h3>
+      <p>Pour reconnaître les boutons, on utilise une <strong>expression régulière</strong>, un motif qui décrit une famille de chaînes. Celle-ci énumère les six sortes de boutons, séparées par <code>|</code> (« ou ») ; <code>\d+</code> désigne un ou plusieurs chiffres, et chaque paire de parenthèses capture une partie du bouton :</p>
+<pre><code class="language-python">
+BUTTON = re.compile(r"\[(?:(\d+)|\*(\d+)|/(\d+)|(\d+)->(\d+)|(oct)|(bksp))\]")
+</code></pre>
+      <p>Pour <code>[1-&gt;9]</code>, les groupes capturés sont <code>None, None, None, "1", "9", None, None</code> : seuls les deux qui correspondent à un remplacement sont remplis. C'est pourquoi <code>button</code> reçoit sept arguments et teste lequel n'est pas <code>None</code>. La fonction <code>parse</code> parcourt les boutons avec <code>finditer</code> et vérifie qu'il ne reste entre eux que des espaces ; un bouton inconnu est signalé plutôt qu'ignoré (voir <a href="#cas-limites">Cas limites</a>).</p>
+
+      <h2 id="sequences" data-toc="Essayer toutes les séquences">Première idée : essayer toutes les séquences</h2>
+      <p>La méthode la plus directe consiste à appuyer sur toutes les séquences possibles de 0, 1, 2 ou 3 boutons, et à noter le nombre obtenu à chaque fois. Le module <code>itertools</code> fournit <code>product(buttons, repeat=n)</code>, qui énumère toutes les suites de <var>n</var> éléments choisis dans <code>buttons</code>, avec répétition :</p>
+<pre><code class="language-python">
+def reachable(buttons, presses=3):
+    values = set()
+    for n in range(presses + 1):
+        for sequence in itertools.product(buttons, repeat=n):
+            value = 0
+            for press in sequence:
+                value = press(value)
+            values.add(value)
+    return values
+</code></pre>
+      <p>Les nombres sont rangés dans un <strong>ensemble</strong> (<code>set</code>), une collection qui ne garde qu'un exemplaire de chaque élément : ajouter un nombre déjà présent ne change rien. C'est ce qui assure que chaque nombre n'est compté qu'une fois dans la somme.</p>
+      <p>Avec <var>b</var> boutons, il y a <var>b</var><sup><var>n</var></sup> séquences de <var>n</var> appuis. Pour les six boutons de l'exemple, cela fait 259 séquences ; pour les neuf boutons de l'entrée utilisée pour écrire cette page, 1&nbsp;+&nbsp;9&nbsp;+&nbsp;81&nbsp;+&nbsp;729&nbsp;=&nbsp;820. C'est très peu, et cette solution est correcte. Elle refait cependant beaucoup de travail inutile, et ce travail grandit très vite avec le nombre d'appuis : il vaut la peine de voir comment l'éviter.</p>
+
+      <h2 id="couches" data-toc="Explorer les nombres">Explorer les nombres plutôt que les séquences</h2>
+      <p>Revenons au second constat. <code>[9][1-&gt;9]</code> et <code>[9]</code> affichent tous deux 9. Que se passe-t-il si l'on appuie ensuite sur <code>[oct]</code>&nbsp;? Dans les deux cas, on obtient 11, car le bouton ne voit que le nombre affiché, pas la façon dont on y est arrivé. Plus généralement :</p>
+      <div class="note">
+        <span class="label">Observation</span>
+        <p>Ce qu'on peut atteindre à partir d'un nombre ne dépend que de ce nombre et du nombre d'appuis restants, pas de la séquence qui l'a produit.</p>
+      </div>
+      <p>Il suffit donc d'explorer chaque nombre une seule fois, et de préférence le plus tôt possible, quand il reste le plus d'appuis. On procède par <strong>couches</strong> : la couche 0 ne contient que 0 ; la couche <var>k</var>&nbsp;+&nbsp;1 contient les nombres obtenus en appuyant sur chaque bouton à partir de chaque nombre de la couche <var>k</var>, <em>à l'exception</em> de ceux déjà rencontrés dans une couche précédente.</p>
+      <p>Pourquoi peut-on écarter un nombre déjà rencontré&nbsp;? S'il a été atteint à la couche <var>j</var>, avec <var>j</var> appuis, on l'a déjà développé avec plus d'appuis restants qu'on n'en aurait maintenant. Tout ce qu'il permettrait d'atteindre a donc déjà été atteint, ou le sera, par l'exploration qui part de la couche <var>j</var>.</p>
+      <p>La figure&nbsp;2 montre ces couches pour l'exemple. Pour chaque couche, elle indique combien de nombres sont nouveaux et combien étaient déjà connus ; en cliquant sur un nombre, on obtient une séquence qui le produit.</p>
+
+      <figure class="figure wide" id="fig-layers">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> L'exploration de l'exemple, couche par couche. Chaque couche ne contient que les nombres qui n'apparaissent dans aucune couche précédente. Sous la figure, le nombre de séquences qu'il faudrait essayer, comparé au nombre de calculs réellement effectués.</figcaption>
+      </figure>
+
+      <p>Pour trois appuis, l'exploration fait 6 calculs à partir de 0, puis 6 à partir de 9, puis 24 à partir des quatre nombres de la couche 2 : 36 calculs au total. La première méthode, elle, essayait 258 séquences non vides, qui représentent 6&nbsp;×&nbsp;1&nbsp;+&nbsp;36&nbsp;×&nbsp;2&nbsp;+&nbsp;216&nbsp;×&nbsp;3&nbsp;=&nbsp;726 appuis. La couche 1 illustre bien le gain : cinq des six boutons ramènent à 0, qui est écarté aussitôt, alors que la première méthode explorait ensuite chacune de ces cinq séquences comme si elle était nouvelle.</p>
+      <p>Ce procédé, qui explore d'abord tout ce qui est à un pas du départ, puis tout ce qui est à deux pas, et ainsi de suite, s'appelle un <strong>parcours en largeur</strong>. Le code suit exactement la description :</p>
+<pre><code class="language-python">
+def reachable(buttons, presses=PRESSES):
+    seen = {0}
+    frontier = {0}
+    for _ in range(presses):
+        frontier = {press(value) for value in frontier for press in buttons} - seen
+        seen |= frontier
+    return seen
+</code></pre>
+      <p><code>seen</code> contient tous les nombres rencontrés, <code>frontier</code> ceux de la dernière couche. La ligne centrale est une <strong>compréhension d'ensemble</strong> : elle construit l'ensemble des <code>press(value)</code> pour chaque nombre de la couche et chaque bouton, puis l'opérateur <code>-</code> en retire les nombres déjà vus. <code>seen |= frontier</code> ajoute la nouvelle couche aux nombres vus (<code>|</code> est l'union de deux ensembles). Comme la couche 0 est déjà dans <code>seen</code>, les nombres atteints en « au plus » trois appuis sont exactement ceux de <code>seen</code> à la fin.</p>
+      <p>Si une couche devient vide, plus aucun nombre nouveau ne peut apparaître : les tours suivants ne font plus rien, et l'on pourrait s'arrêter. Avec trois appuis, le test n'en vaut pas la peine.</p>
+
+      <h3>La somme</h3>
+<pre><code class="language-python">
+def part1(buttons):
+    return sum(reachable(buttons))
+</code></pre>
+      <p>Sur l'exemple, l'ensemble obtenu est exactement la liste de 22 nombres de l'énoncé, et leur somme vaut 4&nbsp;268.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : autant d'appuis qu'on veut</h2>
+      <p>La limite change de nature. Le nombre d'appuis n'est plus borné, mais l'écran ne peut afficher que quatre chiffres : un bouton dont le résultat dépasserait 9&nbsp;999 ne fait rien, et l'écran garde sa valeur. Sur 8&nbsp;192, par exemple, <code>[*2]</code> donnerait 16&nbsp;384 ; le bouton est donc sans effet. Il faut toujours la somme de tous les nombres qu'on peut afficher. Pour l'exemple, elle vaut 35&nbsp;332&nbsp;647.</p>
+
+      <h3>Pourquoi la recherche se termine</h3>
+      <p>Sans limite sur le nombre d'appuis, on ne peut plus énumérer les séquences : il y en a une infinité. L'exploration par couches, elle, n'a pas besoin de cette borne. Elle s'arrête d'elle-même dans deux situations : quand le nombre d'appuis autorisé est atteint, comme dans la partie&nbsp;1, ou quand une couche est vide. Dans le second cas, aucun nombre nouveau n'est apparu au dernier appui, donc aucun ne pourra apparaître ensuite, puisque les couches suivantes seraient construites à partir d'une couche vide.</p>
+      <p>Encore faut-il que les couches finissent par être vides. C'est ici que l'écran limité intervient : il n'y a que 10&nbsp;000 nombres possibles, de 0 à 9&nbsp;999. Chaque couche non vide apporte au moins un nombre jamais vu ; après au plus 10&nbsp;000 couches, il n'en reste plus à découvrir. En pratique, il en faut beaucoup moins : 15 appuis suffisent pour l'exemple, et le seizième n'apporte rien.</p>
+
+      <div class="note warn">
+        <span class="label">Sans aucune limite</span>
+        <p>Si l'on supprimait à la fois la borne sur les appuis et la limite de l'écran, la recherche pourrait ne jamais s'arrêter : avec un bouton <code>[9]</code>, chaque couche contient un nombre plus long que les précédents, 9, 99, 999, etc. C'est l'écran de quatre chiffres qui rend la partie&nbsp;2 calculable.</p>
+      </div>
+
+      <h3>Un bouton qui ne fait rien</h3>
+      <p>Comment traduire « le bouton ne fait rien »&nbsp;? La façon la plus littérale serait de remplacer, dans la compréhension, un résultat trop grand par la valeur de départ. Mais cette valeur appartient à la couche qu'on est en train de développer : elle est donc déjà dans <code>seen</code>, et la soustraction <code>- seen</code> la retirerait aussitôt. Un appui sans effet ne produit jamais de nombre nouveau. Il suffit donc d'écarter les résultats trop grands :</p>
+<pre><code class="language-python">
+results = {press(value) for value in frontier for press in buttons}
+if largest is not None:
+    results = {value for value in results if value &lt;= largest}
+frontier = results - seen
+</code></pre>
+      <p>Le résultat trop grand est bien calculé, puis jeté ; il n'est jamais affiché et ne sert donc de point de départ à aucun appui.</p>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>Les deux parties ne diffèrent que par leurs limites. Plutôt que d'écrire une seconde fonction, on donne à <code>reachable</code> deux paramètres facultatifs : <code>presses</code>, le nombre d'appuis autorisés, et <code>largest</code>, le plus grand nombre que l'écran peut afficher. La valeur <code>None</code> signifie « pas de limite ». La boucle <code>for</code> devient une boucle <code>while</code>, qui s'arrête quand la couche est vide ou quand le nombre d'appuis est atteint :</p>
+<pre><code class="language-python">
+def reachable(buttons, presses=None, largest=None):
+    seen = {0}
+    frontier = {0}
+    done = 0
+    while frontier and (presses is None or done &lt; presses):
+        results = {press(value) for value in frontier for press in buttons}
+        if largest is not None:
+            results = {value for value in results if value &lt;= largest}
+        frontier = results - seen
+        seen |= frontier
+        done += 1
+    return seen
+
+
+def part1(buttons):
+    return sum(reachable(buttons, presses=PRESSES))
+
+
+def part2(buttons):
+    return sum(reachable(buttons, largest=LARGEST))
+</code></pre>
+      <p>Les constantes <code>PRESSES = 3</code> et <code>LARGEST = 9999</code> nomment les deux limites de l'énoncé. La partie&nbsp;1 garde exactement le même comportement : l'écran n'y était pas limité, et le test <code>frontier</code> ne fait qu'arrêter plus tôt une boucle qui n'aurait plus rien trouvé.</p>
+
+      <h3>La carte des 10&nbsp;000 nombres</h3>
+      <p>Puisque l'écran n'affiche que 10&nbsp;000 nombres, on peut tous les représenter. La figure&nbsp;3 les dispose sur un carré de 100 lignes de 100 cases : la case de la ligne <var>i</var> et de la colonne <var>j</var> correspond au nombre 100&nbsp;×&nbsp;<var>i</var>&nbsp;+&nbsp;<var>j</var>, de 0 en haut à gauche à 9&nbsp;999 en bas à droite. En faisant varier le nombre d'appuis, on voit les couches de l'exploration se remplir.</p>
+
+      <figure class="figure" id="fig-map">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Les nombres de 0 à 9&nbsp;999 avec les boutons de l'exemple, par lignes de 100. En survolant une case, on obtient le nombre d'appuis nécessaires pour l'atteindre et une séquence qui le produit.</figcaption>
+      </figure>
+
+      <p>Plusieurs choses se lisent sur cette carte. Les premiers appuis atteignent des nombres dispersés, liés à 9 : 99, 81, 999, 729… Les couches grossissent jusqu'au neuvième appui, qui apporte à lui seul 1&nbsp;985 nombres nouveaux, puis diminuent, à mesure qu'il reste moins de nombres à découvrir. Au quinzième appui, les derniers apparaissent. Au total, 8&nbsp;040 nombres sur 10&nbsp;000 sont atteignables ; les autres, comme 1&nbsp;596, ne peuvent être produits par aucune séquence de boutons qui respecte la limite de l'écran.</p>
+      <p>Sur l'entrée utilisée pour écrire cette page, 8&nbsp;400 nombres sont atteignables, et 11 appuis suffisent pour tous les obtenir.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties.</p>
+      <div class="code-file">days/day05/solution.py</div>
+<!-- code:days/day05/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 5: Rhythmic Factory."""
+
+import re
+import sys
+from pathlib import Path
+
+PRESSES = 3  # part 1: at most three presses
+LARGEST = 9999  # part 2: the screen shows at most four digits
+
+# One pattern per kind of button. The operands are kept as strings: appending
+# and replacing work on the digits of the displayed value, not on its size.
+BUTTON = re.compile(r"\[(?:(\d+)|\*(\d+)|/(\d+)|(\d+)-&gt;(\d+)|(oct)|(bksp))\]")
+
+
+def parse(text):
+    """Turn the list of buttons into functions from a value to a value."""
+    buttons = []
+    position = 0
+    for match in BUTTON.finditer(text):
+        if text[position:match.start()].strip():
+            raise ValueError(f"unexpected text {text[position:match.start()].strip()!r}")
+        position = match.end()
+        buttons.append(button(*match.groups()))
+    if text[position:].strip():
+        raise ValueError(f"unexpected text {text[position:].strip()!r}")
+    return buttons
+
+
+def button(digits, factor, divisor, old, new, octal, backspace):
+    """Build the function of one button from the groups of BUTTON."""
+    if digits is not None:
+        # A 0 on the screen is replaced, so "0" then "3" gives 3, not 03.
+        return lambda value: int(str(value) + digits) if value else int(digits)
+    if factor is not None:
+        return lambda value: value * int(factor)
+    if divisor is not None:
+        if int(divisor) == 0:
+            raise ValueError("division by zero")
+        return lambda value: value // int(divisor)
+    if old is not None:
+        # int() drops the leading zeros a replacement may create ("10", 1-&gt;0).
+        return lambda value: int(str(value).replace(old, new))
+    if octal is not None:
+        return lambda value: int(format(value, "o"))
+    return lambda value: value // 10  # bksp: 7 // 10 is 0, as the statement wants
+
+
+def reachable(buttons, presses=None, largest=None):
+    """Every value reachable from 0 with at most `presses` button presses.
+
+    The values are explored press after press: `frontier` holds the values
+    first reached with the previous press. A value already seen leads to the
+    same values as before, so it is not explored again.
+
+    presses=None allows any number of presses: the search stops when a press
+    brings no new value. With `largest`, a button whose result would not fit
+    on the screen does nothing; the value it leaves is already seen, so that
+    result is simply dropped. Without either limit the search may never end:
+    a [9] button alone makes 9, 99, 999... forever.
+    """
+    seen = {0}
+    frontier = {0}
+    done = 0
+    while frontier and (presses is None or done &lt; presses):
+        results = {press(value) for value in frontier for press in buttons}
+        if largest is not None:
+            results = {value for value in results if value &lt;= largest}
+        frontier = results - seen
+        seen |= frontier
+        done += 1
+    return seen
+
+
+def part1(buttons):
+    return sum(reachable(buttons, presses=PRESSES))
+
+
+def part2(buttons):
+    return sum(reachable(buttons, largest=LARGEST))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day05.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    buttons = parse(path.read_text())
+    print("Part 1:", part1(buttons))
+    print("Part 2:", part2(buttons))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day05.txt</code> :</p>
+<pre><code>python3 days/day05/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>Notons <var>b</var> le nombre de boutons et <var>p</var> le nombre d'appuis autorisés.</p>
+      <ul>
+        <li>Essayer toutes les séquences demande 1&nbsp;+&nbsp;<var>b</var>&nbsp;+&nbsp;<var>b</var>²&nbsp;+&nbsp;…&nbsp;+&nbsp;<var>b</var><sup><var>p</var></sup> séquences, soit de l'ordre de <var>b</var><sup><var>p</var></sup> : le nombre de séquences est multiplié par <var>b</var> à chaque appui supplémentaire. On parle de croissance <strong>exponentielle</strong>.</li>
+        <li>L'exploration par couches fait <var>b</var> calculs pour chaque nombre distinct rencontré (sauf ceux de la dernière couche). Si <var>V</var> est le nombre de nombres atteignables, son coût est de l'ordre de <var>b</var>&nbsp;×&nbsp;<var>V</var>. Elle garde en mémoire les <var>V</var> nombres de <code>seen</code>.</li>
+      </ul>
+      <p><var>V</var> ne peut pas dépasser le nombre de séquences, et il est en pratique bien plus petit. Sur l'entrée utilisée pour écrire cette page (neuf boutons), le tableau suivant compare les deux quantités selon le nombre d'appuis :</p>
+      <table class="codes">
+        <thead><tr><th>Appuis au plus</th><th style="text-align:right">Séquences</th><th style="text-align:right">Nombres distincts</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td class="n">10</td><td class="n">4</td></tr>
+          <tr><td>2</td><td class="n">91</td><td class="n">18</td></tr>
+          <tr><td>3</td><td class="n">820</td><td class="n">87</td></tr>
+          <tr><td>4</td><td class="n">7&nbsp;381</td><td class="n">433</td></tr>
+          <tr><td>5</td><td class="n">66&nbsp;430</td><td class="n">2&nbsp;250</td></tr>
+        </tbody>
+      </table>
+      <p>Le nombre de séquences est multiplié par 9 à chaque appui, le nombre de valeurs distinctes par 5 environ. Les deux croissances restent exponentielles : l'exploration par couches ne change pas la nature du problème, mais elle retarde nettement le moment où il devient trop coûteux.</p>
+      <p>Un dernier coût est moins visible : la taille des nombres. Chaque appui sur un bouton <code>[A]</code> ajoute des chiffres, et chaque <code>[*A]</code> en ajoute aussi. Les entiers de Python n'ont pas de taille maximale, ce qui évite tout dépassement, mais les opérations sur de très grands nombres coûtent plus cher que sur des petits. Avec trois appuis, les nombres restent inférieurs à 1&nbsp;000 dans l'exemple.</p>
+      <p>Dans la partie&nbsp;2, la limite de l'écran simplifie l'analyse. Chaque nombre de 0 à 9&nbsp;999 est développé au plus une fois, par <var>b</var> calculs : au plus 10&nbsp;000&nbsp;×&nbsp;<var>b</var> calculs en tout, quel que soit le nombre d'appuis nécessaires. Pour l'exemple, 8&nbsp;040 nombres atteignables et 6 boutons donnent environ 48&nbsp;000 calculs ; la solution répond en quelques centièmes de seconde. La mémoire se limite aux 10&nbsp;000 nombres au plus de <code>seen</code>. Les résultats intermédiaires peuvent dépasser quatre chiffres, mais ils sont écartés aussitôt et ne grandissent donc jamais au-delà d'un appui.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>L'écran affiche 0</h3>
+      <p>C'est le seul cas particulier de l'énoncé, pour le bouton <code>[A]</code> : <code>int(str(value) + digits) if value else int(digits)</code>. Un bouton <code>[0]</code> sur 0 laisse donc 0. Pour les autres boutons, 0 n'a rien de particulier : <code>[0-&gt;8]</code> transforme bien 0 en 8, puisque <code>str(0)</code> vaut <code>"0"</code>.</p>
+      <h3>Des zéros en tête</h3>
+      <p>Un remplacement peut produire une chaîne comme <code>"00"</code> ou <code>"05"</code> ; <code>int</code> la lit comme 0 ou 5. Le nombre affiché ne garde jamais de zéros en tête.</p>
+      <h3>Une division par zéro</h3>
+      <p>Un bouton <code>[/0]</code> n'a pas de sens. <code>parse</code> le refuse avec une <code>ValueError</code> dès la lecture, plutôt que de laisser l'erreur apparaître au milieu de l'exploration.</p>
+      <h3>Des nombres négatifs</h3>
+      <p>Aucun bouton ne peut en produire : on part de 0, on multiplie et divise par des nombres positifs, et les chaînes manipulées ne contiennent que des chiffres. La division <code>//</code> arrondit vers le bas, ce qui pour un nombre positif revient à tronquer, comme le veut l'énoncé.</p>
+      <h3>Un bouton inconnu ou aucun bouton</h3>
+      <p>Un texte qui ne correspond à aucune sorte de bouton, comme <code>[sqrt]</code>, provoque une <code>ValueError</code>. Une entrée sans aucun bouton est acceptée : seul 0 est atteignable, et la somme vaut 0.</p>
+      <h3>Ni borne sur les appuis, ni limite d'écran</h3>
+      <p>Appeler <code>reachable(buttons)</code> sans aucun des deux paramètres peut ne jamais se terminer, comme on l'a vu dans la partie&nbsp;2. Ce n'est pas une erreur de l'énoncé, qui donne toujours une limite ; la documentation de la fonction le signale, et chaque partie passe la sienne explicitement.</p>
+      <h3>Un bouton sans effet sur tout l'écran</h3>
+      <p>Un bouton qui dépasserait toujours quatre chiffres, comme <code>[99999]</code>, ne produit jamais de nombre nouveau dans la partie&nbsp;2 : tous ses résultats sont écartés. Il ne modifie donc pas la réponse, et l'exploration le traite sans cas particulier.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre ligne de boutons et choisir le nombre d'appuis (partie&nbsp;1), ou cocher la case de la partie&nbsp;2 pour limiter l'écran à quatre chiffres sans limiter les appuis. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée. En survolant un nombre, on voit une séquence qui le produit.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Somme des nombres atteignables et liste des plus petits d'entre eux. Le calcul s'interrompt si une couche dépasse deux millions de calculs.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Le plus court chemin.</strong> Modifiez <code>reachable</code> pour qu'elle renvoie, pour chaque nombre, le nombre minimal d'appuis nécessaires pour l'obtenir. Pourquoi le parcours en largeur garantit-il que ce nombre est bien minimal&nbsp;?</li>
+        <li><strong>Retrouver la séquence.</strong> Mémorisez, pour chaque nouveau nombre, le nombre et le bouton qui l'ont produit, puis reconstituez une séquence de boutons qui mène à un nombre donné, comme le fait la figure&nbsp;2.</li>
+        <li><strong>S'arrêter plus tôt.</strong> Trouvez une liste de boutons pour laquelle l'exploration ne produit plus aucun nombre nouveau après quelques appuis, quel que soit le nombre d'appuis autorisés. Ajoutez à <code>reachable</code> l'arrêt correspondant.</li>
+        <li><strong>Mesurer la différence.</strong> Comptez les appels de fonctions des deux versions de <code>reachable</code> pour 1 à 6 appuis sur votre propre entrée, et tracez les deux courbes avec une échelle logarithmique.</li>
+        <li><strong>Un nouveau bouton.</strong> Ajoutez un bouton <code>[rev]</code>, qui renverse l'ordre des chiffres (123 devient 321). Quelles parties du code faut-il modifier, et lesquelles restent inchangées&nbsp;?</li>
+        <li><strong>Atteindre un nombre précis.</strong> Avec les boutons de l'exemple, quel est le plus petit nombre d'appuis pour afficher 1&nbsp;000&nbsp;? Et 7&nbsp;?</li>
+        <li><strong>Les nombres inaccessibles.</strong> Avec l'écran de quatre chiffres, 1&nbsp;596 n'est pas atteignable avec les boutons de l'exemple. Expliquez pourquoi, en remontant les boutons à l'envers : de quels nombres <code>[9]</code>, <code>[*9]</code> ou <code>[/2]</code> pourraient-ils mener à 1&nbsp;596&nbsp;?</li>
+        <li><strong>Un écran plus grand.</strong> Mesurez le nombre de nombres atteignables, et le nombre d'appuis nécessaires, quand l'écran affiche 3, 4, 5 puis 6 chiffres. Comment évolue le temps de calcul&nbsp;?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day05.js"></script>
+</body>
+</html>

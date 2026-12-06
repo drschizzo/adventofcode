@@ -721,3 +721,67 @@ table.codes th, table.codes td { text-align: left; padding: .25rem .5rem; border
 table.codes th { font-family: var(--font-ui); font-weight: 500; color: var(--ink-soft); font-size: .75rem; }
 table.codes td { font-family: var(--font-mono); }
 table.codes td.n { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* --- Jour 5 : le micro-ondes et l'exploration appui par appui ------------ */
+.oven-screen {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+  background: var(--ink); color: var(--accent-soft); border-radius: var(--radius);
+  padding: .6rem 1rem; font-family: var(--font-mono);
+}
+.oven-screen .lbl { font-family: var(--font-ui); font-size: .75rem; opacity: .7; }
+.oven-screen output { font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.oven-keys .btn { font-family: var(--font-mono); }
+.chip.hit { border-color: var(--gold); color: var(--ink); background: var(--surface-2); }
+.layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .6rem; margin: .6rem 0; }
+.layer { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem; background: var(--surface); }
+.layer .head { font-family: var(--font-ui); font-weight: 600; font-size: .85rem; }
+.layer .sub { font-family: var(--font-ui); font-size: .75rem; color: var(--ink-soft); margin-bottom: .4rem; }
+.layer .chip { font-family: var(--font-mono); }
+.chip.hit.current { background: var(--hl); border-color: var(--hl); color: #fff; }
+.map-wrap { max-width: 500px; margin: .5rem auto; }
+.map-wrap canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; cursor: crosshair; }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; justify-content: center; font-family: var(--font-ui); font-size: .78rem; color: var(--ink-soft); }
+.legend .sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
+.legend .sw.new { background: var(--hl); }
+.legend .sw.old { background: var(--accent); }
+.legend .sw.never { background: var(--surface-2); border: 1px solid var(--line); }
+
+/* --- Jour 6 : lumières reliées par des fils -------------------------------- */
+svg.lights { display: block; width: 100%; max-width: 26rem; height: auto; margin: 0 auto; font-family: var(--font-mono); }
+svg.lights.small { max-width: 22rem; }
+svg.lights .wires line { stroke: var(--ink-faint); stroke-width: 2; transition: opacity .3s; }
+svg.lights .wires line.gone { opacity: .12; }
+svg.lights .light circle { fill: var(--surface); stroke: var(--ink-soft); stroke-width: 1.5; transition: fill .3s, opacity .3s; }
+svg.lights .light text { fill: var(--ink); font-size: 12px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+svg.lights .light.wide text { font-size: 10px; }
+svg.lights .light.d2 circle { fill: var(--gold); stroke: var(--gold); }
+svg.lights .light.d3 circle { fill: var(--accent); stroke: var(--accent); }
+svg.lights .light.d2 text, svg.lights .light.d3 text { fill: var(--accent-ink); }
+svg.lights .light.ring circle { fill: var(--hl); stroke: var(--hl); }
+svg.lights .light.ring text { fill: #fff; }
+svg.lights .light.mid circle { fill: var(--gold); stroke: var(--gold); }
+svg.lights .light.mid text { fill: var(--accent-ink); }
+svg.lights .light.gone { opacity: .2; }
+svg.lights .light.anchor circle { stroke: var(--hl); stroke-width: 3; }
+svg.lights .light.key circle { fill: var(--hl-soft); stroke: var(--hl); }
+svg.lights .corner-tag { fill: var(--hl); font-family: var(--font-ui); font-size: 13px; font-weight: 600; text-anchor: middle; }
+svg.lights .target { fill: none; stroke: var(--hl); stroke-width: 1.5; stroke-dasharray: 3 3; }
+svg.lights.tiny { max-width: 10rem; }
+svg.lights.tiny .light text { font-size: 13px; }
+.orients { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin-top: .8rem; }
+.orient { border: 1px solid var(--line); border-radius: var(--radius); padding: .4rem; background: var(--surface); }
+.orient.fits { border-color: var(--accent); background: var(--accent-soft); }
+.orient .cap { text-align: center; font-family: var(--font-ui); font-size: .78rem; color: var(--ink-soft); }
+.orient.fits .cap { color: var(--accent); font-weight: 600; }
+.legend .sw.d2, .legend .sw.mid { background: var(--gold); }
+.legend .sw.d3, .legend .sw.wanted { background: var(--accent); }
+.legend .sw.d4 { background: var(--surface); border: 1px solid var(--ink-soft); }
+.legend .sw.ring, .legend .sw.anchor { background: var(--hl); }
+.legend .sw.gone { background: var(--surface); border: 1px solid var(--line); opacity: .5; }
+.legend .sw.rings { background: linear-gradient(90deg, var(--accent-soft) 50%, var(--surface-2) 50%); border: 1px solid var(--line); }
+.try-row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .6rem; font-family: var(--font-ui); font-size: .85rem; color: var(--ink-soft); }
+.try-row input { font-family: var(--font-mono); font-size: .8rem; background: var(--code-bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: .3rem .45rem; }
+.try-row .t-anchors { width: 15rem; }
+.try-row .t-wanted { width: 5rem; }
+.out .err { color: var(--hl); font-size: .9rem; }
+@media (max-width: 34rem) { .orients { grid-template-columns: repeat(2, 1fr); } }

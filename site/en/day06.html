@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 6 · Obscured Airfield — Advent of Code 2026</title>
+  <meta name="description" content="Finding the middle of a grid of lights known only by its wires, then the position of every light: a step-by-step explanation of the day 6 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="6">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 6 · December 6, 2026</p>
+    <h1>Obscured Airfield</h1>
+    <p class="lead">The lights of an airfield form a square grid, but all we have is the list of wires between them: where each light sits is unknown. The first task is to find the one in the middle. We can do it without rebuilding the grid, by removing its border, then the border of what is left, until a single light remains. The second part asks for the exact position of one light; we derive it from its distances to two corners, then look, among the eight ways to turn or flip a square, for the one that puts three given lights at the required coordinates.</p>
+    <ul class="tags"><li>graphs</li><li>degree</li><li>peeling layers</li><li>breadth-first search</li><li>Manhattan distance</li><li>symmetries of the square</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="statement">The puzzle in brief</h2>
+      <p>The lights of an airfield are laid out as a square grid of <var>n</var> rows and <var>n</var> columns. Each light is wired to its direct neighbours, left, right, above and below, but not to the diagonal ones. Each light carries an ID, a whole number.</p>
+      <p>The puzzle input is a manual describing the wires, one line per light: <code>5-7,6,2</code> means that light 5 is wired to lights 7, 6 and 2. A wire has no direction, and the manual mentions it only once, under either of its two lights. The manual says nothing about where the lights are: we must find the ID of the light exactly in the middle of the grid.</p>
+
+      <h2 id="example">Understanding the example</h2>
+      <p>The manual of the example has seven lines:</p>
+<pre><code>7-8
+6-9,8
+1-4,6
+5-7,6,2
+9-2,4
+3-1
+8-3</code></pre>
+      <p>It describes nine lights and twelve wires. Light 4 has no line of its own: its two wires are listed under 1 and under 9. Figure&nbsp;1 shows these lights as the manual gives them, in no particular order, then unfolded as in the statement, into a 3&nbsp;×&nbsp;3 grid whose middle is light 6.</p>
+
+      <figure class="figure" id="fig-tangle">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The nine lights of the example and their twelve wires. The colour gives the number of wires of each light, which does not change when the grid is unfolded.</figcaption>
+      </figure>
+
+      <p>As the grid unfolds, one thing stays the same in both drawings: the number of wires leaving each light. That number alone tells us something about where a light sits in the grid:</p>
+      <ul>
+        <li>a light <strong>inside</strong> the grid has four neighbours;</li>
+        <li>a light on a <strong>side</strong>, other than a corner, has three;</li>
+        <li>a <strong>corner</strong> has two.</li>
+      </ul>
+      <p>This is where the solution starts. The manual does not tell us where the lights are, but it lets us count their neighbours, and that count separates the border from the inside. (These three cases assume a grid of at least 3&nbsp;×&nbsp;3; in a 2&nbsp;×&nbsp;2 grid, all four lights are corners.)</p>
+
+      <div class="note">
+        <span class="label">Vocabulary</span>
+        <p>A set of objects linked in pairs is called a <strong>graph</strong>: the objects are its <strong>vertices</strong>, here the lights, and the links its <strong>edges</strong>, here the wires. The number of edges leaving a vertex is its <strong>degree</strong>. Today's problem is to recover the shape of a graph that we only know to be a grid.</p>
+      </div>
+
+      <h2 id="reading" data-toc="Reading the manual">Reading the manual</h2>
+      <p>To count the neighbours of a light we need all of its wires, including those listed under the other light. Each wire is therefore stored twice, from <var>a</var> to <var>b</var> and from <var>b</var> to <var>a</var>. The result is a dictionary mapping each light to the set of its neighbours; this way of storing a graph is called an <strong>adjacency list</strong>.</p>
+<pre><code class="language-python">
+def parse(text):
+    wires = {}
+    for line in text.split():
+        light, dash, others = line.partition("-")
+        for other in others.split(","):
+            a, b = int(light), int(other)
+            wires.setdefault(a, set()).add(b)
+            wires.setdefault(b, set()).add(a)
+    return wires
+</code></pre>
+      <p><code>partition("-")</code> splits the line at its first dash: <code>"5-7,6,2"</code> gives <code>"5"</code>, <code>"-"</code> and <code>"7,6,2"</code>. <code>setdefault(a, set())</code> returns the set of neighbours of <code>a</code>, creating it empty the first time. Using sets has a benefit: if the manual listed a wire twice, or under both of its lights, it would still be counted once. The number of neighbours of a light is then just <code>len(wires[light])</code>. On the example, <code>wires[6]</code> is <code>{1, 5, 8, 9}</code> and <code>wires[4]</code> is <code>{1, 9}</code>.</p>
+      <p>The final version of <code>parse</code> adds two checks: a line with no dash or no neighbour, and a light wired to itself, are rejected.</p>
+
+      <h2 id="peeling" data-toc="Peeling the grid">Peeling the grid</h2>
+      <p>A first idea would be to rebuild the whole grid, as in the statement's drawing, and read its middle. That can be done, and part&nbsp;2 will do it. But the question is simpler than that: we want one light, and we can find it without placing the others.</p>
+      <p>The neighbour count points out the border of the grid: the lights with fewer than four neighbours. Imagine removing them, with their wires. What remains is still a square grid, two rows and two columns smaller: a 7&nbsp;×&nbsp;7 grid leaves a 5&nbsp;×&nbsp;5 one. That new grid has a border too, recognised in the same way, provided we only count the neighbours that remain. We remove that border, then the next, like taking the layers off an onion. Each layer removed is a <strong>ring</strong> of the grid.</p>
+      <p>When <var>n</var> is odd, the grid goes from <var>n</var>&nbsp;×&nbsp;<var>n</var> to (<var>n</var>&nbsp;−&nbsp;2)&nbsp;×&nbsp;(<var>n</var>&nbsp;−&nbsp;2), and so on down to 1&nbsp;×&nbsp;1: the last light is the middle. Figure&nbsp;2 runs this process on a 7&nbsp;×&nbsp;7 grid with shuffled IDs. Each light shows how many of its neighbours have not been removed yet.</p>
+
+      <figure class="figure" id="fig-peel">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> A 7&nbsp;×&nbsp;7 grid peeled ring by ring. The rings hold 24, 16 and 8 lights, then one light is left. The “Tangle” button shows that the process does not depend on the drawing: it only uses the wires.</figcaption>
+      </figure>
+
+      <p>The figure is drawn unfolded so that the rings are visible, but the algorithm uses no position at all. In the tangled view, the same lights turn red at the same steps: only the count of remaining neighbours matters.</p>
+
+      <h3>A first version</h3>
+      <p>The direct translation recounts, on every round, the remaining neighbours of every remaining light, then removes those with fewer than four:</p>
+<pre><code class="language-python">
+def rings(wires):
+    left = set(wires)
+    peeled = []
+    while left:
+        ring = {light for light in left if len(wires[light] &amp; left) &lt; 4}
+        peeled.append(ring)
+        left -= ring
+    return peeled
+</code></pre>
+      <p><code>wires[light] &amp; left</code> is the <strong>intersection</strong> of two sets: the neighbours of the light that have not been removed. The function returns the list of rings, from the border inwards; the last one holds the middle.</p>
+      <p>This version is correct, but it recounts everything on every round, including the lights in the centre whose neighbours have not changed. A 41&nbsp;×&nbsp;41 grid takes 21 rounds; the first looks at all 1,681 lights, the second at 1,521, and so on. The total is small here, but the work grows faster than the grid (see <a href="#cost">Cost of the solution</a>). We can do better by looking at what changes from one round to the next.</p>
+
+      <h3>Recounting only what changes</h3>
+      <p>When a ring is removed, a remaining light loses neighbours only if it was wired to that ring. All the others keep their count, and since they had four on the previous round, they still have four. Two consequences follow:</p>
+      <ul>
+        <li>the count of remaining neighbours can be kept in a dictionary, <code>neighbours</code>, and lowered by one for each wire joining a light to the ring just removed;</li>
+        <li>the next ring can only contain lights whose count has just dropped, so it is enough to look among them.</li>
+      </ul>
+<pre><code class="language-python">
+def rings(wires):
+    neighbours = {light: len(others) for light, others in wires.items()}
+    left = set(wires)
+    ring = {light for light in left if neighbours[light] &lt; INSIDE}
+    peeled = []
+    while ring:
+        peeled.append(ring)
+        left -= ring
+        touched = set()
+        for light in ring:
+            for other in wires[light]:
+                if other in left:
+                    neighbours[other] -= 1
+                    touched.add(other)
+        ring = {light for light in touched if neighbours[light] &lt; INSIDE}
+    if left:
+        raise ValueError(f"{len(left)} lights are never on a border: not a grid")
+    return peeled
+</code></pre>
+      <p>The constant <code>INSIDE = 4</code> names the number of neighbours of an inside light. Every light is now removed once, and every wire is looked at only from its two ends, when they are removed: the total work is proportional to the size of the manual.</p>
+      <p>The loop stops when a round finds no border. In a grid, that only happens once every light has been removed. If some are left, a group of lights each has four neighbours and never shows a border, which cannot happen in a grid: the manual describes something else, and the function says so.</p>
+
+      <h3>The light in the middle</h3>
+<pre><code class="language-python">
+def part1(wires):
+    peeled = rings(wires)
+    centre = peeled[-1] if peeled else set()
+    if len(centre) != 1:
+        raise ValueError(f"no single light in the middle: {sorted(centre)}")
+    return next(iter(centre))
+</code></pre>
+      <p>The last ring must hold a single light. If <var>n</var> is even, the peeling ends on a 2&nbsp;×&nbsp;2 grid whose four lights are all on the border: there is no light “exactly in the middle”, and the function reports it rather than picking one. <code>next(iter(centre))</code> takes the only element of the set.</p>
+      <p>On the example, the rings are <code>{1, 2, 3, 4, 5, 7, 8, 9}</code> then <code>{6}</code>, and the answer is 6. On the input used to write this page, the grid has 1,681 lights, that is 41&nbsp;×&nbsp;41; it comes apart in 21 rings of 160, 152, 144… 16 and 8 lights, then one last light.</p>
+
+      <h2 id="part-2" data-toc="Part 2">Part 2: placing every light</h2>
+      <p>Now the grid has to be laid on the ground. Two wired lights are one unit apart, and the wires form squares, so every light has whole-number coordinates (<var>x</var>,&nbsp;<var>y</var>). The manual does not fix how the grid is oriented, but the statement gives the place of three lights: 1 at (47,&nbsp;30), 2 at (29,&nbsp;59) and 3 at (56,&nbsp;35). From those we must find the coordinates of light 2026.</p>
+      <p>For the example, the statement puts 1 at (11,&nbsp;20), 2 at (10,&nbsp;22) and 3 at (12,&nbsp;20), and light 7 then lands at (12,&nbsp;22).</p>
+      <p>Peeling is no longer enough. It tells how far from the border a light is, but not on which side: the 160 lights of the first ring, for instance, are all at distance 0 from the border. We need one more piece of information.</p>
+
+      <h3>Distances in the grid</h3>
+      <p>Let the <strong>distance</strong> between two lights be the smallest number of wires to follow from one to the other. In a grid, each wire moves one cell horizontally or vertically; going from (0,&nbsp;0) to (<var>x</var>,&nbsp;<var>y</var>) takes at least <var>x</var>&nbsp;+&nbsp;<var>y</var> wires, and that many are enough (for instance <var>x</var> steps right, then <var>y</var> steps down). This sum of the horizontal and vertical gaps is called the <strong>Manhattan distance</strong>, after the right-angled streets of that borough.</p>
+      <p>Put a corner <var>a</var> at (0,&nbsp;0) and a neighbouring corner <var>b</var> at (<var>n</var>&nbsp;−&nbsp;1,&nbsp;0), at the other end of the same side. For a light at (<var>x</var>,&nbsp;<var>y</var>):</p>
+      <div class="equation">d<sub>a</sub> = x + y &nbsp;&nbsp;and&nbsp;&nbsp; d<sub>b</sub> = (n − 1 − x) + y</div>
+      <p>The distance to <var>a</var> alone is not enough: all the lights on one diagonal share it. But two equations determine two unknowns. Subtracting them, then adding them:</p>
+      <div class="equation">x = (d<sub>a</sub> − d<sub>b</sub> + n − 1) / 2 &nbsp;&nbsp;and&nbsp;&nbsp; y = (d<sub>a</sub> + d<sub>b</sub> − n + 1) / 2</div>
+      <p>Figure&nbsp;3 shows both distances on a 5&nbsp;×&nbsp;5 grid, and the position derived from them.</p>
+
+      <figure class="figure" id="fig-coords">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> The distance of each light to the corners <var>a</var> and <var>b</var>, and the position (<var>x</var>,&nbsp;<var>y</var>) that follows. Here <var>n</var>&nbsp;=&nbsp;5, so <var>n</var>&nbsp;−&nbsp;1&nbsp;=&nbsp;4.</figcaption>
+      </figure>
+
+      <h3>Measuring the distances</h3>
+      <p>Distances are measured with a <strong>breadth-first search</strong>, the method already used on <a href="day05.html">day 5</a>: start from the corner, visit every light one wire away, then every light two wires away, and so on. A light is recorded the first time it is reached, and that is always along a shortest path.</p>
+<pre><code class="language-python">
+def distances(wires, start):
+    distance = {start: 0}
+    queue = deque([start])
+    while queue:
+        light = queue.popleft()
+        for other in wires[light]:
+            if other not in distance:
+                distance[other] = distance[light] + 1
+                queue.append(other)
+    return distance
+</code></pre>
+      <p>A <strong>queue</strong> (<code>deque</code>, from the <code>collections</code> module) keeps the lights to visit in the order they were found: they are taken from the front (<code>popleft</code>) and new ones are added at the back. All the lights at distance <var>k</var> are thus handled before those at distance <var>k</var>&nbsp;+&nbsp;1.</p>
+
+      <h3>Choosing the two corners</h3>
+      <p>The corners are the four lights with two neighbours. Any of them will do for <var>a</var>; we take the one with the smallest ID, so that the result does not depend on the order of the manual. For <var>b</var> we need a corner <em>next to</em> <var>a</var>, on the same side: it is <var>n</var>&nbsp;−&nbsp;1 wires away, while the opposite corner is 2(<var>n</var>&nbsp;−&nbsp;1) away. Two corners qualify; picking one or the other amounts to flipping the grid, which the next step corrects anyway.</p>
+<pre><code class="language-python">
+def layout(wires):
+    n = isqrt(len(wires))
+    corners = sorted(light for light, others in wires.items() if len(others) == CORNER)
+    a = corners[0]
+    from_a = distances(wires, a)
+    b = next(c for c in corners if from_a[c] == n - 1)
+    from_b = distances(wires, b)
+    position = {}
+    for light in wires:
+        da, db = from_a[light], from_b[light]
+        position[light] = ((da - db + n - 1) // 2, (da + db - n + 1) // 2)
+    return position
+</code></pre>
+      <p><code>isqrt</code> (from the <code>math</code> module) computes the integer square root: the side <var>n</var> of the grid, from the number of lights. In a grid, <var>d<sub>a</sub></var>&nbsp;−&nbsp;<var>d<sub>b</sub></var>&nbsp;+&nbsp;<var>n</var>&nbsp;−&nbsp;1 equals 2<var>x</var>, so the integer division <code>//</code> is exact.</p>
+      <p>The formula assumes that the manual does describe a grid. The final version checks this afterwards: the positions must cover exactly the <var>n</var>&nbsp;×&nbsp;<var>n</var> cells of the square, every wire must join two neighbouring cells, and the number of wires must be that of a grid, 2<var>n</var>(<var>n</var>&nbsp;−&nbsp;1). Together these three conditions guarantee that the graph is exactly the grid: every cell holds a light, and every possible wire between two neighbouring cells is there. The check costs as much as the computation, and it avoids giving a wrong answer without noticing.</p>
+
+      <h3>The eight orientations</h3>
+      <p>The positions describe the right grid, but not necessarily the right way round. A square can be turned by a quarter, a half or three quarters of a turn, and each of those four positions can also be flipped over, like a sheet of paper: that makes eight orientations, called the <strong>symmetries of the square</strong>. Each one is a very simple function of (<var>x</var>,&nbsp;<var>y</var>):</p>
+<pre><code class="language-python">
+SYMMETRIES = [
+    lambda x, y: (x, y),
+    lambda x, y: (-y, x),
+    lambda x, y: (-x, -y),
+    lambda x, y: (y, -x),
+    lambda x, y: (y, x),
+    lambda x, y: (-x, y),
+    lambda x, y: (-y, -x),
+    lambda x, y: (x, -y),
+]
+</code></pre>
+      <p>The first four are the rotations: (<var>x</var>,&nbsp;<var>y</var>)&nbsp;→&nbsp;(−<var>y</var>,&nbsp;<var>x</var>) turns by a quarter, and applying it twice gives (−<var>x</var>,&nbsp;−<var>y</var>). The next four are the same rotations preceded by a flip that swaps <var>x</var> and <var>y</var>.</p>
+      <p>An orientation is not enough on its own: the grid must also be slid into place. For each orientation we compute the shift that puts light 1 on its target, then check whether that same shift also puts 2 and 3 on theirs. Figure&nbsp;4 runs this test on the example.</p>
+
+      <figure class="figure wide" id="fig-orient">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> The eight orientations of the example grid, each shifted so that light 1 (circled) stays in the centre of its drawing. The dashed circles mark where the statement wants 2 and 3, relative to 1. Only one orientation brings them there.</figcaption>
+      </figure>
+
+<pre><code class="language-python">
+def orient(position, anchors):
+    fitting = []
+    first, (fx, fy) = next(iter(anchors.items()))
+    for turn in SYMMETRIES:
+        turned = {light: turn(x, y) for light, (x, y) in position.items()}
+        dx, dy = fx - turned[first][0], fy - turned[first][1]
+        moved = {light: (x + dx, y + dy) for light, (x, y) in turned.items()}
+        if all(moved[light] == target for light, target in anchors.items()):
+            fitting.append(moved)
+    if len(fitting) != 1:
+        raise ValueError(f"{len(fitting)} orientations fit the anchors instead of 1")
+    return fitting[0]
+</code></pre>
+      <p><code>anchors</code> is the dictionary <code>{1: (47, 30), 2: (29, 59), 3: (56, 35)}</code> of the lights whose place the statement fixes; we call them <strong>anchors</strong>. The function tries all eight orientations and returns the only one that fits.</p>
+
+      <div class="note">
+        <span class="label">Why three anchors</span>
+        <p>A single anchor only fixes the shift: all eight orientations place it correctly. Two anchors rule out most orientations, but not all: flipping the grid across the line through those two lights leaves them in place. A third anchor, off that line, removes the ambiguity. This is why <code>orient</code> checks that exactly one orientation fits instead of taking the first: with aligned anchors, it would report the problem.</p>
+      </div>
+
+      <h3>The answer</h3>
+<pre><code class="language-python">
+def part2(wires, anchors=ANCHORS, wanted=WANTED):
+    x, y = orient(layout(wires), anchors)[wanted]
+    return f"{x},{y}"
+</code></pre>
+      <p>The constants <code>ANCHORS</code> and <code>WANTED = 2026</code> hold the values of the statement; the parameters make it possible to test the example, where light 7 is wanted with other anchors, and we do get <code>12,22</code>. The answer is written in the requested <code>x,y</code> form.</p>
+      <p>The two parts remain independent: part&nbsp;1 needs no positions, and peeling is easier to justify than a computation of distances. The middle could still be read from <code>layout</code>: it is the light placed at (<var>n</var>&nbsp;//&nbsp;2,&nbsp;<var>n</var>&nbsp;//&nbsp;2), whatever the orientation. The tests check that both methods agree.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution as it stands in the repository, with both parts.</p>
+      <div class="code-file">days/day06/solution.py</div>
+<!-- code:days/day06/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 6: Obscured Airfield."""
+
+import sys
+from collections import deque
+from math import isqrt
+from pathlib import Path
+
+INSIDE = 4  # a light that is not on the border of a grid has four neighbours
+CORNER = 2  # a corner light has two
+
+# Part 2: where lights 1, 2 and 3 must go, and the light whose place we want.
+ANCHORS = {1: (47, 30), 2: (29, 59), 3: (56, 35)}
+WANTED = 2026
+
+# The eight ways to turn or flip a square, as functions of a position (x, y):
+# four rotations, then the same four after a flip that swaps x and y.
+SYMMETRIES = [
+    lambda x, y: (x, y),
+    lambda x, y: (-y, x),
+    lambda x, y: (-x, -y),
+    lambda x, y: (y, -x),
+    lambda x, y: (y, x),
+    lambda x, y: (-x, y),
+    lambda x, y: (-y, -x),
+    lambda x, y: (x, -y),
+]
+
+
+def parse(text):
+    """Map each light to the set of lights it is wired to.
+
+    A wire is listed once, under either of its two lights, so it is recorded
+    in both directions.
+    """
+    wires = {}
+    for line in text.split():
+        light, dash, others = line.partition("-")
+        if not dash or not others:
+            raise ValueError(f"malformed line {line!r}")
+        for other in others.split(","):
+            a, b = int(light), int(other)
+            if a == b:
+                raise ValueError(f"light {a} is wired to itself")
+            wires.setdefault(a, set()).add(b)
+            wires.setdefault(b, set()).add(a)
+    return wires
+
+
+def rings(wires):
+    """Peel the grid like an onion: its border, then the border of what is left...
+
+    A light is on the border when it has fewer than four neighbours among the
+    lights that are left. Removing a ring only changes the number of neighbours
+    of the lights next to it, so the next ring is looked for there.
+    """
+    neighbours = {light: len(others) for light, others in wires.items()}
+    left = set(wires)
+    ring = {light for light in left if neighbours[light] &lt; INSIDE}
+    peeled = []
+    while ring:
+        peeled.append(ring)
+        left -= ring
+        touched = set()
+        for light in ring:
+            for other in wires[light]:
+                if other in left:
+                    neighbours[other] -= 1
+                    touched.add(other)
+        ring = {light for light in touched if neighbours[light] &lt; INSIDE}
+    if left:
+        raise ValueError(f"{len(left)} lights are never on a border: not a grid")
+    return peeled
+
+
+def distances(wires, start):
+    """Number of wires on the shortest path from `start` to every light."""
+    distance = {start: 0}
+    queue = deque([start])
+    while queue:
+        light = queue.popleft()
+        for other in wires[light]:
+            if other not in distance:
+                distance[other] = distance[light] + 1
+                queue.append(other)
+    return distance
+
+
+def layout(wires):
+    """Give each light a position (x, y), 0 &lt;= x, y &lt; n, in one of the eight
+    orientations of the grid.
+
+    Corner a is put at (0, 0) and a neighbouring corner b at (n - 1, 0). In a
+    grid the shortest path from (0, 0) to (x, y) takes x + y wires, and the one
+    from (n - 1, 0) takes (n - 1 - x) + y: the two distances give x and y.
+    """
+    n = isqrt(len(wires))
+    if n * n != len(wires):
+        raise ValueError(f"{len(wires)} lights cannot form a square")
+    if n == 1:
+        return {light: (0, 0) for light in wires}
+    corners = sorted(light for light, others in wires.items() if len(others) == CORNER)
+    if len(corners) != 4:
+        raise ValueError(f"{len(corners)} corners instead of 4")
+    a = corners[0]
+    from_a = distances(wires, a)
+    b = next((c for c in corners if from_a.get(c) == n - 1), None)
+    if b is None:
+        raise ValueError(f"no corner {n - 1} wires away from corner {a}")
+    from_b = distances(wires, b)
+    position = {}
+    for light in wires:
+        if light not in from_a:
+            raise ValueError(f"light {light} is not connected to the others")
+        da, db = from_a[light], from_b[light]
+        position[light] = ((da - db + n - 1) // 2, (da + db - n + 1) // 2)
+    # Check the result: one light on each of the n * n places, every wire
+    # between two neighbouring places, and as many wires as a grid has.
+    if set(position.values()) != {(x, y) for x in range(n) for y in range(n)}:
+        raise ValueError("the lights do not fill the square: not a grid")
+    if sum(map(len, wires.values())) != 2 * 2 * n * (n - 1):
+        raise ValueError("wrong number of wires for a grid")
+    for light, others in wires.items():
+        x, y = position[light]
+        for other in others:
+            ox, oy = position[other]
+            if abs(x - ox) + abs(y - oy) != 1:
+                raise ValueError(f"wire {light}-{other} is not between neighbours")
+    return position
+
+
+def orient(position, anchors):
+    """Turn, flip and shift the positions so that each anchored light lands on
+    its target. Exactly one of the eight orientations must fit.
+    """
+    fitting = []
+    first, (fx, fy) = next(iter(anchors.items()))
+    for turn in SYMMETRIES:
+        turned = {light: turn(x, y) for light, (x, y) in position.items()}
+        # The shift that puts the first anchored light on its target...
+        dx, dy = fx - turned[first][0], fy - turned[first][1]
+        moved = {light: (x + dx, y + dy) for light, (x, y) in turned.items()}
+        # ...must put the other anchored lights on theirs too.
+        if all(moved[light] == target for light, target in anchors.items()):
+            fitting.append(moved)
+    if len(fitting) != 1:
+        raise ValueError(f"{len(fitting)} orientations fit the anchors instead of 1")
+    return fitting[0]
+
+
+def part1(wires):
+    peeled = rings(wires)
+    centre = peeled[-1] if peeled else set()
+    if len(centre) != 1:
+        raise ValueError(f"no single light in the middle: {sorted(centre)}")
+    return next(iter(centre))
+
+
+def part2(wires, anchors=ANCHORS, wanted=WANTED):
+    x, y = orient(layout(wires), anchors)[wanted]
+    return f"{x},{y}"
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day06.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    wires = parse(path.read_text())
+    print("Part 1:", part1(wires))
+    print("Part 2:", part2(wires))
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day06.txt</code>:</p>
+<pre><code>python3 days/day06/solution.py</code></pre>
+
+      <h2 id="cost">Cost of the solution</h2>
+      <p>Let <var>N</var>&nbsp;=&nbsp;<var>n</var>² be the number of lights. A grid has 2<var>n</var>(<var>n</var>&nbsp;−&nbsp;1) wires, fewer than 2<var>N</var>: the number of wires is of the same order as the number of lights.</p>
+      <ul>
+        <li><strong>Reading</strong>: each wire is stored twice, in constant time. The cost is proportional to the size of the manual, hence to <var>N</var>.</li>
+        <li><strong>Peeling, first version</strong>: round <var>k</var> looks at the (<var>n</var>&nbsp;−&nbsp;2<var>k</var>)² remaining lights. The sum of these squares is about <var>n</var>³/6, that is <var>N</var><sup>1.5</sup>/6: making the grid four times larger makes the work eight times larger.</li>
+        <li><strong>Peeling, final version</strong>: every light enters one ring, and every wire is looked at twice, once from each end. The cost is proportional to <var>N</var>.</li>
+        <li><strong>Positions</strong>: each breadth-first search visits every light once and every wire twice, and there are two of them. The checks go over the lights and wires once more. The cost is proportional to <var>N</var>.</li>
+        <li><strong>Orientation</strong>: eight passes over all the positions, 8<var>N</var> operations. We could apply each symmetry to the three anchors only, then to the one wanted light; with eight orientations the saving does not change the order of magnitude, and the code reads more easily as it is.</li>
+      </ul>
+      <p>In memory, the solution keeps the adjacency list, the neighbour counts, two tables of distances and a few tables of positions: all proportional to <var>N</var>. For the input used here, 1,681 lights and 3,280 wires, both answers come out in a few hundredths of a second.</p>
+
+      <h2 id="edge-cases">Edge cases</h2>
+      <h3>A wire listed twice</h3>
+      <p>If the manual mentioned a wire under both of its lights, or twice under the same one, the sets of the adjacency list would keep a single copy. The neighbour counts stay right.</p>
+      <h3>A malformed line</h3>
+      <p>A line with no dash, no neighbour after the dash, or an ID that is not a number raises a <code>ValueError</code>. So does a light wired to itself, which makes no sense in a grid.</p>
+      <h3>A grid with an even side</h3>
+      <p>There is no light exactly in the middle: peeling ends on four lights, and <code>part1</code> raises a <code>ValueError</code> that names them. Part&nbsp;2 works for any <var>n</var>.</p>
+      <h3>A manual that does not describe a grid</h3>
+      <p>Peeling does not fully check the shape of the graph: it detects a group of lights with no border, such as a grid closed on itself into a torus, where every light has four neighbours, but it could accept other shapes. Part&nbsp;1 trusts the statement on this point. <code>layout</code> is stricter: a number of lights that is not a square, a number of corners other than four, lights not connected to the others, positions that do not fill the square or a wire between two cells that are not neighbours all raise a <code>ValueError</code>.</p>
+      <h3>A grid of a single light</h3>
+      <p>It has no wire, and the manual's format cannot describe it: a line must list at least one neighbour. <code>layout</code> still handles the case, putting the light at (0,&nbsp;0), so that it behaves sensibly if called on a dictionary built some other way.</p>
+      <h3>Ambiguous or impossible anchors</h3>
+      <p>With only two anchors, or three aligned ones, two orientations fit. With anchors that the grid cannot satisfy, for example two neighbouring lights placed three units apart, none does. In both cases <code>orient</code> raises a <code>ValueError</code> rather than choosing. An anchor or a wanted light that does not exist in the manual raises a <code>KeyError</code>.</p>
+      <h3>The direction of the axes</h3>
+      <p>The figures draw <var>y</var> downwards, as on a screen; the statement does not say which way its axes point. The answer does not depend on it: the anchors fix the orientation, whichever way the coordinates are drawn.</p>
+
+      <h2 id="try">Try it with your data</h2>
+      <p>You can paste your own manual here. The computation runs in your browser, with the same algorithm translated to JavaScript; no data is sent anywhere. For the example, the anchors are those of the statement's example; the “Coordinates of the statement” button replaces the anchors and the wanted light with those of the real puzzle.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> Both answers, and the grid oriented by the anchors: the rings are shaded alternately, with the middle, the anchors and the wanted light highlighted.</figcaption>
+      </figure>
+
+      <h2 id="exercises">Going further</h2>
+      <ol>
+        <li><strong>One method only.</strong> Rewrite <code>part1</code> using <code>layout</code>. Which version do you prefer, and why? Which one checks better that the manual describes a grid?</li>
+        <li><strong>The middle from distances.</strong> Without computing positions, show that the middle is the only light at the same distance from all four corners. Write the corresponding function with four breadth-first searches.</li>
+        <li><strong>Rectangular grids.</strong> What becomes of peeling for an <var>m</var>&nbsp;×&nbsp;<var>n</var> grid? What does it end on? How would you adapt <code>layout</code> when neither <var>m</var> nor <var>n</var> is known?</li>
+        <li><strong>Without trying all eight orientations.</strong> From the positions of 1, 2 and 3 before and after, compute the orientation directly: the vectors from 1 to 2 and from 1 to 3 are enough. What happens if the three anchors are aligned?</li>
+        <li><strong>A cut wire.</strong> Remove one wire from the example's manual, then from a large grid. What do <code>rings</code> and <code>layout</code> answer? Can the missing wire be found?</li>
+        <li><strong>Measuring the difference.</strong> Count the operations of both versions of <code>rings</code> on grids with sides of 11, 41, 101 and 301 lights, and check that the counts grow like <var>n</var>³ for the first and <var>n</var>² for the second.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Day navigation"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day06.js"></script>
+</body>
+</html>

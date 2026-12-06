@@ -42,5 +42,23 @@ window.AOC = {
         en: "Finding the shortest pattern that, repeated, reproduces a barcode with partly unreadable colours, by folding it into columns; then doing so on a barcode thousands of colours long.",
       },
     },
+    {
+      day: 5,
+      stars: 2,
+      title: { fr: "L'usine rythmique", en: "Rhythmic Factory" },
+      summary: {
+        fr: "Représenter chaque bouton d'un micro-ondes par une fonction, puis explorer les nombres atteignables appui par appui, sans revisiter ceux déjà rencontrés ; puis laisser les appuis illimités, l'écran de quatre chiffres assurant la fin de la recherche.",
+        en: "Representing each button of a microwave as a function, then exploring the reachable numbers one press at a time, without revisiting those already met; then allowing any number of presses, the four-digit screen ensuring that the search ends.",
+      },
+    },
+    {
+      day: 6,
+      stars: 2,
+      title: { fr: "L'aérodrome voilé", en: "Obscured Airfield" },
+      summary: {
+        fr: "Trouver le milieu d'une grille de lumières connue par ses seuls fils, en retirant ses bords un à un ; puis placer chaque lumière grâce à ses distances à deux coins et aux huit symétries du carré.",
+        en: "Finding the middle of a grid of lights known only by its wires, by removing its borders one by one; then placing every light from its distances to two corners and the eight symmetries of the square.",
+      },
+    },
   ],
 };

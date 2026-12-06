@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 6 · L'aérodrome voilé — Advent of Code 2026</title>
+  <meta name="description" content="Retrouver le milieu d'une grille de lumières dont on ne connaît que les fils, puis la position de chaque lumière : explication pas à pas de la solution du jour 6.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="6">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 6 · 6 décembre 2026</p>
+    <h1>L'aérodrome voilé</h1>
+    <p class="original">Titre original : « Obscured Airfield »</p>
+    <p class="lead">Les lumières d'une piste forment une grille carrée, mais on ne dispose que de la liste des fils qui les relient : on ne sait pas où se trouve chaque lumière. Il faut d'abord trouver celle du milieu. On y parvient sans reconstituer la grille, en retirant son bord, puis le bord de ce qui reste, jusqu'à ce qu'il ne reste qu'une lumière. La seconde partie demande la position exacte d'une lumière ; on la déduit de ses distances à deux coins, puis on cherche, parmi les huit façons de tourner ou de retourner un carré, celle qui place trois lumières données aux coordonnées imposées.</p>
+    <ul class="tags"><li>graphes</li><li>degré</li><li>épluchage par couches</li><li>parcours en largeur</li><li>distance de Manhattan</li><li>symétries du carré</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Les lumières d'un aérodrome sont disposées en une grille carrée de <var>n</var> lignes et <var>n</var> colonnes. Chaque lumière est reliée par un fil à ses voisines directes : celle de gauche, de droite, du dessus et du dessous, mais pas à celles en diagonale. Chaque lumière porte un identifiant, un nombre entier.</p>
+      <p>L'entrée du puzzle est un manuel qui décrit les fils, une ligne par lumière : <code>5-7,6,2</code> signifie que la lumière 5 est reliée aux lumières 7, 6 et 2. Un fil n'a pas de sens, et le manuel ne le mentionne qu'une fois, sous l'une ou l'autre de ses deux lumières. Le manuel ne dit rien de la place des lumières : il faut trouver l'identifiant de la lumière située exactement au milieu de la grille.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>Le manuel de l'exemple comporte sept lignes :</p>
+<pre><code>7-8
+6-9,8
+1-4,6
+5-7,6,2
+9-2,4
+3-1
+8-3</code></pre>
+      <p>Il décrit neuf lumières et douze fils. La lumière 4 n'a pas de ligne à elle : ses deux fils sont cités sous 1 et sous 9. La figure&nbsp;1 montre ces lumières telles que le manuel les livre, sans ordre particulier, puis dépliées comme dans l'énoncé, en une grille de 3&nbsp;×&nbsp;3 dont le milieu est la lumière 6.</p>
+
+      <figure class="figure" id="fig-tangle">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Les neuf lumières de l'exemple et leurs douze fils. La couleur indique le nombre de fils de chaque lumière, qui ne change pas quand on déplie la grille.</figcaption>
+      </figure>
+
+      <p>Quand on déplie la grille, une chose reste vraie dans les deux dessins : le nombre de fils qui partent de chaque lumière. Ce nombre suffit à reconnaître la place d'une lumière dans la grille, au moins en partie :</p>
+      <ul>
+        <li>une lumière à l'<strong>intérieur</strong> a quatre voisines ;</li>
+        <li>une lumière sur un <strong>côté</strong>, hors des coins, en a trois ;</li>
+        <li>un <strong>coin</strong> en a deux.</li>
+      </ul>
+      <p>C'est le point de départ de la solution : le manuel ne dit pas où sont les lumières, mais il permet de compter leurs voisines, et ce compte distingue le bord de l'intérieur. (Ces trois cas supposent une grille d'au moins 3&nbsp;×&nbsp;3 ; dans une grille de 2&nbsp;×&nbsp;2, les quatre lumières sont des coins.)</p>
+
+      <div class="note">
+        <span class="label">Vocabulaire</span>
+        <p>Un ensemble d'objets reliés deux à deux s'appelle un <strong>graphe</strong> : les objets en sont les <strong>sommets</strong>, ici les lumières, et les liaisons les <strong>arêtes</strong>, ici les fils. Le nombre d'arêtes qui partent d'un sommet est son <strong>degré</strong>. Le problème du jour consiste à retrouver la forme d'un graphe dont on sait seulement qu'il a la forme d'une grille.</p>
+      </div>
+
+      <h2 id="lecture" data-toc="Lire le manuel">Lire le manuel</h2>
+      <p>Pour compter les voisines d'une lumière, il faut connaître tous ses fils, y compris ceux qui sont cités sous l'autre lumière. On range donc chaque fil deux fois : de <var>a</var> vers <var>b</var> et de <var>b</var> vers <var>a</var>. Le résultat est un dictionnaire qui associe à chaque lumière l'ensemble de ses voisines ; on appelle cette représentation d'un graphe une <strong>liste d'adjacence</strong>.</p>
+<pre><code class="language-python">
+def parse(text):
+    wires = {}
+    for line in text.split():
+        light, dash, others = line.partition("-")
+        for other in others.split(","):
+            a, b = int(light), int(other)
+            wires.setdefault(a, set()).add(b)
+            wires.setdefault(b, set()).add(a)
+    return wires
+</code></pre>
+      <p><code>partition("-")</code> coupe la ligne au premier tiret : <code>"5-7,6,2"</code> donne <code>"5"</code>, <code>"-"</code> et <code>"7,6,2"</code>. <code>setdefault(a, set())</code> renvoie l'ensemble des voisines de <code>a</code>, en le créant vide la première fois. L'usage d'ensembles a un avantage : si le manuel citait un même fil deux fois, ou sous ses deux lumières, il ne serait compté qu'une fois. Le nombre de voisines d'une lumière est alors simplement <code>len(wires[light])</code>. Sur l'exemple, <code>wires[6]</code> vaut <code>{1, 5, 8, 9}</code> et <code>wires[4]</code> vaut <code>{1, 9}</code>.</p>
+      <p>La version finale de <code>parse</code> ajoute deux vérifications : une ligne sans tiret ou sans voisine, et une lumière reliée à elle-même, sont refusées.</p>
+
+      <h2 id="eplucher" data-toc="Éplucher la grille">Éplucher la grille</h2>
+      <p>Une première idée serait de reconstituer toute la grille, comme dans le dessin de l'énoncé, puis d'en lire le milieu. C'est possible, et la partie&nbsp;2 le fera. Mais la question posée est plus simple : on ne veut qu'une lumière, et l'on peut la trouver sans placer les autres.</p>
+      <p>Le compte des voisines désigne le bord de la grille : ce sont les lumières qui ont moins de quatre voisines. Retirons-les par la pensée, avec leurs fils. Ce qui reste est encore une grille carrée, plus petite de deux lignes et de deux colonnes : pour 7&nbsp;×&nbsp;7, il reste 5&nbsp;×&nbsp;5. Cette nouvelle grille a elle aussi un bord, qu'on reconnaît de la même façon, à condition de ne compter que les voisines qui restent. On retire ce bord, puis le suivant, comme on enlèverait les couches d'un oignon. Chaque couche retirée est un <strong>anneau</strong> de la grille.</p>
+      <p>Quand <var>n</var> est impair, la grille passe de <var>n</var>&nbsp;×&nbsp;<var>n</var> à (<var>n</var>&nbsp;−&nbsp;2)&nbsp;×&nbsp;(<var>n</var>&nbsp;−&nbsp;2), et ainsi de suite jusqu'à 1&nbsp;×&nbsp;1 : la dernière lumière est le milieu. La figure&nbsp;2 déroule ce procédé sur une grille de 7&nbsp;×&nbsp;7 aux identifiants mélangés. Chaque lumière y affiche le nombre de ses voisines qui n'ont pas encore été retirées.</p>
+
+      <figure class="figure" id="fig-peel">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Une grille de 7&nbsp;×&nbsp;7 épluchée anneau par anneau. Les anneaux comptent 24, 16 et 8 lumières, puis il en reste une. Le bouton « Emmêler » montre que le procédé ne dépend pas du dessin : il n'utilise que les fils.</figcaption>
+      </figure>
+
+      <p>La figure est dessinée dépliée pour qu'on voie les anneaux, mais l'algorithme n'utilise aucune position. En mode emmêlé, les mêmes lumières sont rouges aux mêmes étapes : seul le compte des voisines restantes compte.</p>
+
+      <h3>Une première version</h3>
+      <p>La traduction directe consiste, à chaque tour, à recompter pour chaque lumière restante ses voisines restantes, puis à retirer celles qui en ont moins de quatre :</p>
+<pre><code class="language-python">
+def rings(wires):
+    left = set(wires)
+    peeled = []
+    while left:
+        ring = {light for light in left if len(wires[light] &amp; left) &lt; 4}
+        peeled.append(ring)
+        left -= ring
+    return peeled
+</code></pre>
+      <p><code>wires[light] &amp; left</code> est l'<strong>intersection</strong> de deux ensembles : les voisines de la lumière qui n'ont pas été retirées. La fonction renvoie la liste des anneaux, du bord vers le centre ; le dernier contient le milieu.</p>
+      <p>Cette version est correcte, mais elle recompte tout à chaque tour, y compris pour les lumières du centre dont aucune voisine n'a changé. Pour une grille de 41&nbsp;×&nbsp;41, il y a 21 tours, et le premier examine les 1&nbsp;681 lumières, le deuxième 1&nbsp;521, et ainsi de suite. Le total reste modeste ici, mais la quantité de travail croît plus vite que la grille (voir <a href="#cout">Coût de la solution</a>). On peut faire mieux en observant ce qui change d'un tour à l'autre.</p>
+
+      <h3>Ne recompter que ce qui change</h3>
+      <p>Quand on retire un anneau, une lumière restante ne perd des voisines que si elle était reliée à cet anneau. Toutes les autres gardent le même compte, et puisqu'elles en avaient quatre au tour précédent, elles en ont encore quatre. Deux conséquences :</p>
+      <ul>
+        <li>on peut tenir le compte des voisines restantes dans un dictionnaire <code>neighbours</code>, et le diminuer d'une unité pour chaque fil qui relie une lumière à l'anneau retiré ;</li>
+        <li>l'anneau suivant ne peut contenir que des lumières dont le compte vient de diminuer : il suffit de chercher parmi elles.</li>
+      </ul>
+<pre><code class="language-python">
+def rings(wires):
+    neighbours = {light: len(others) for light, others in wires.items()}
+    left = set(wires)
+    ring = {light for light in left if neighbours[light] &lt; INSIDE}
+    peeled = []
+    while ring:
+        peeled.append(ring)
+        left -= ring
+        touched = set()
+        for light in ring:
+            for other in wires[light]:
+                if other in left:
+                    neighbours[other] -= 1
+                    touched.add(other)
+        ring = {light for light in touched if neighbours[light] &lt; INSIDE}
+    if left:
+        raise ValueError(f"{len(left)} lights are never on a border: not a grid")
+    return peeled
+</code></pre>
+      <p>La constante <code>INSIDE = 4</code> nomme le nombre de voisines d'une lumière intérieure. Chaque lumière est désormais retirée une fois, et chaque fil n'est parcouru que depuis ses deux extrémités, au moment où elles sont retirées : le travail total est proportionnel à la taille du manuel.</p>
+      <p>La boucle s'arrête quand un tour ne trouve plus de bord. Dans une grille, cela n'arrive que lorsque toutes les lumières ont été retirées. S'il en reste, c'est qu'un groupe de lumières a quatre voisines chacune sans jamais présenter de bord, ce qui est impossible dans une grille : le manuel décrit autre chose, et la fonction le signale.</p>
+
+      <h3>La lumière du milieu</h3>
+<pre><code class="language-python">
+def part1(wires):
+    peeled = rings(wires)
+    centre = peeled[-1] if peeled else set()
+    if len(centre) != 1:
+        raise ValueError(f"no single light in the middle: {sorted(centre)}")
+    return next(iter(centre))
+</code></pre>
+      <p>Le dernier anneau doit contenir une seule lumière. Si <var>n</var> est pair, l'épluchage s'achève sur une grille de 2&nbsp;×&nbsp;2 dont les quatre lumières sont toutes au bord : il n'y a pas de lumière « exactement au milieu », et la fonction le dit plutôt que d'en choisir une. <code>next(iter(centre))</code> extrait l'unique élément de l'ensemble.</p>
+      <p>Sur l'exemple, les anneaux sont <code>{1, 2, 3, 4, 5, 7, 8, 9}</code> puis <code>{6}</code>, et la réponse est 6. Sur l'entrée utilisée pour écrire cette page, la grille compte 1&nbsp;681 lumières, soit 41&nbsp;×&nbsp;41 ; elle se défait en 21 anneaux de 160, 152, 144… 16 et 8 lumières, puis une dernière.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : placer chaque lumière</h2>
+      <p>Il faut maintenant poser la grille au sol. Deux lumières reliées sont à une unité de distance, et les fils forment des carrés : chaque lumière a donc des coordonnées entières (<var>x</var>,&nbsp;<var>y</var>). Le manuel ne fixe pas l'orientation de la grille, mais l'énoncé impose la place de trois lumières : 1 en (47,&nbsp;30), 2 en (29,&nbsp;59) et 3 en (56,&nbsp;35). Il faut en déduire les coordonnées de la lumière 2026.</p>
+      <p>Pour l'exemple, l'énoncé place 1 en (11,&nbsp;20), 2 en (10,&nbsp;22) et 3 en (12,&nbsp;20), et la lumière 7 se trouve alors en (12,&nbsp;22).</p>
+      <p>L'épluchage ne suffit plus. Il dit à quelle distance du bord se trouve une lumière, mais pas de quel côté : les 160 lumières du premier anneau, par exemple, sont toutes à distance 0 du bord. Il faut une information de plus.</p>
+
+      <h3>Distances dans la grille</h3>
+      <p>Appelons <strong>distance</strong> entre deux lumières le plus petit nombre de fils à suivre pour aller de l'une à l'autre. Dans une grille, on ne peut se déplacer que d'une case horizontalement ou verticalement à chaque fil ; pour aller de (0,&nbsp;0) à (<var>x</var>,&nbsp;<var>y</var>), il faut donc au moins <var>x</var>&nbsp;+&nbsp;<var>y</var> fils, et ce nombre suffit (par exemple <var>x</var> pas vers la droite, puis <var>y</var> vers le bas). Cette somme des écarts horizontal et vertical s'appelle la <strong>distance de Manhattan</strong>, d'après les rues à angle droit de ce quartier.</p>
+      <p>Plaçons un coin <var>a</var> en (0,&nbsp;0) et un coin voisin <var>b</var> en (<var>n</var>&nbsp;−&nbsp;1,&nbsp;0), à l'autre bout du même côté. Pour une lumière en (<var>x</var>,&nbsp;<var>y</var>), on a :</p>
+      <div class="equation">d<sub>a</sub> = x + y &nbsp;&nbsp;et&nbsp;&nbsp; d<sub>b</sub> = (n − 1 − x) + y</div>
+      <p>La distance à <var>a</var> seule ne suffit pas : toutes les lumières d'une même diagonale ont la même. Mais deux équations permettent de retrouver deux inconnues. En les soustrayant puis en les additionnant :</p>
+      <div class="equation">x = (d<sub>a</sub> − d<sub>b</sub> + n − 1) / 2 &nbsp;&nbsp;et&nbsp;&nbsp; y = (d<sub>a</sub> + d<sub>b</sub> − n + 1) / 2</div>
+      <p>La figure&nbsp;3 montre ces deux distances sur une grille de 5&nbsp;×&nbsp;5, et la position qu'on en déduit.</p>
+
+      <figure class="figure" id="fig-coords">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Les distances de chaque lumière aux coins <var>a</var> et <var>b</var>, et la position (<var>x</var>,&nbsp;<var>y</var>) qui s'en déduit. Ici <var>n</var>&nbsp;=&nbsp;5, donc <var>n</var>&nbsp;−&nbsp;1&nbsp;=&nbsp;4.</figcaption>
+      </figure>
+
+      <h3>Mesurer les distances</h3>
+      <p>Les distances se mesurent avec un <strong>parcours en largeur</strong>, la méthode déjà employée au <a href="day05.html">jour 5</a> : on part du coin, on visite toutes les lumières à un fil de lui, puis toutes celles à deux fils, et ainsi de suite. Une lumière est notée la première fois qu'on l'atteint, et c'est alors par un plus court chemin.</p>
+<pre><code class="language-python">
+def distances(wires, start):
+    distance = {start: 0}
+    queue = deque([start])
+    while queue:
+        light = queue.popleft()
+        for other in wires[light]:
+            if other not in distance:
+                distance[other] = distance[light] + 1
+                queue.append(other)
+    return distance
+</code></pre>
+      <p>Une <strong>file</strong> (<code>deque</code>, du module <code>collections</code>) garde les lumières à visiter dans l'ordre où elles ont été découvertes : on les retire par le début (<code>popleft</code>) et on ajoute les nouvelles à la fin. Ainsi, toutes les lumières à distance <var>k</var> sont traitées avant celles à distance <var>k</var>&nbsp;+&nbsp;1.</p>
+
+      <h3>Choisir les deux coins</h3>
+      <p>Les coins sont les quatre lumières qui ont deux voisines. Pour <var>a</var>, n'importe lequel convient ; on prend celui de plus petit identifiant, pour que le résultat ne dépende pas de l'ordre du manuel. Pour <var>b</var>, il faut un coin <em>voisin</em> de <var>a</var>, sur le même côté : il est à distance <var>n</var>&nbsp;−&nbsp;1, alors que le coin opposé est à distance 2(<var>n</var>&nbsp;−&nbsp;1). Deux coins conviennent ; choisir l'un ou l'autre revient à retourner la grille, ce que l'étape suivante corrigera de toute façon.</p>
+<pre><code class="language-python">
+def layout(wires):
+    n = isqrt(len(wires))
+    corners = sorted(light for light, others in wires.items() if len(others) == CORNER)
+    a = corners[0]
+    from_a = distances(wires, a)
+    b = next(c for c in corners if from_a[c] == n - 1)
+    from_b = distances(wires, b)
+    position = {}
+    for light in wires:
+        da, db = from_a[light], from_b[light]
+        position[light] = ((da - db + n - 1) // 2, (da + db - n + 1) // 2)
+    return position
+</code></pre>
+      <p><code>isqrt</code> (du module <code>math</code>) calcule la racine carrée entière : le côté <var>n</var> de la grille, à partir du nombre de lumières. Dans une grille, <var>d<sub>a</sub></var>&nbsp;−&nbsp;<var>d<sub>b</sub></var>&nbsp;+&nbsp;<var>n</var>&nbsp;−&nbsp;1 vaut 2<var>x</var> : la division entière <code>//</code> est donc exacte.</p>
+      <p>Cette formule suppose que le manuel décrit bien une grille. La version finale le vérifie après coup : les positions obtenues doivent occuper exactement les <var>n</var>&nbsp;×&nbsp;<var>n</var> cases du carré, chaque fil doit relier deux cases voisines, et le nombre de fils doit être celui d'une grille, 2<var>n</var>(<var>n</var>&nbsp;−&nbsp;1). Ces trois conditions réunies garantissent que le graphe est exactement la grille : chaque case porte une lumière, et chaque fil possible entre deux cases voisines est présent. La vérification coûte autant que le calcul, et évite de donner une réponse fausse sans le savoir.</p>
+
+      <h3>Les huit orientations</h3>
+      <p>Les positions obtenues décrivent la bonne grille, mais pas forcément dans le bon sens. Un carré peut être tourné d'un quart de tour, d'un demi-tour ou de trois quarts de tour, et chacune de ces quatre positions peut aussi être retournée, comme on retourne une feuille : cela fait huit orientations, qu'on appelle les <strong>symétries du carré</strong>. Chacune s'écrit comme une fonction très simple de (<var>x</var>,&nbsp;<var>y</var>) :</p>
+<pre><code class="language-python">
+SYMMETRIES = [
+    lambda x, y: (x, y),
+    lambda x, y: (-y, x),
+    lambda x, y: (-x, -y),
+    lambda x, y: (y, -x),
+    lambda x, y: (y, x),
+    lambda x, y: (-x, y),
+    lambda x, y: (-y, -x),
+    lambda x, y: (x, -y),
+]
+</code></pre>
+      <p>Les quatre premières sont les rotations : (<var>x</var>,&nbsp;<var>y</var>)&nbsp;→&nbsp;(−<var>y</var>,&nbsp;<var>x</var>) tourne d'un quart de tour, et l'appliquer deux fois donne (−<var>x</var>,&nbsp;−<var>y</var>). Les quatre suivantes sont les mêmes rotations précédées d'un retournement qui échange <var>x</var> et <var>y</var>.</p>
+      <p>Une orientation ne suffit pas : il faut aussi faire glisser la grille pour l'amener au bon endroit. Pour chaque orientation, on calcule le décalage qui place la lumière 1 sur sa cible, puis on regarde si ce même décalage place aussi 2 et 3 sur les leurs. La figure&nbsp;4 fait cet essai pour l'exemple.</p>
+
+      <figure class="figure wide" id="fig-orient">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Les huit orientations de la grille de l'exemple, chacune décalée pour que la lumière 1 (cerclée) reste au centre du dessin. Les cercles en pointillés marquent les places que l'énoncé impose à 2 et 3, relativement à 1. Une seule orientation les y amène.</figcaption>
+      </figure>
+
+<pre><code class="language-python">
+def orient(position, anchors):
+    fitting = []
+    first, (fx, fy) = next(iter(anchors.items()))
+    for turn in SYMMETRIES:
+        turned = {light: turn(x, y) for light, (x, y) in position.items()}
+        dx, dy = fx - turned[first][0], fy - turned[first][1]
+        moved = {light: (x + dx, y + dy) for light, (x, y) in turned.items()}
+        if all(moved[light] == target for light, target in anchors.items()):
+            fitting.append(moved)
+    if len(fitting) != 1:
+        raise ValueError(f"{len(fitting)} orientations fit the anchors instead of 1")
+    return fitting[0]
+</code></pre>
+      <p><code>anchors</code> est le dictionnaire <code>{1: (47, 30), 2: (29, 59), 3: (56, 35)}</code> des lumières dont l'énoncé impose la place ; on les appelle les <strong>ancres</strong>. La fonction essaie les huit orientations et renvoie la seule qui convient.</p>
+
+      <div class="note">
+        <span class="label">Pourquoi trois ancres</span>
+        <p>Une seule ancre ne fixe que le décalage : les huit orientations la placent toutes correctement. Deux ancres éliminent la plupart des orientations, mais pas toutes : le retournement de la grille par rapport à la droite qui passe par ces deux lumières les laisse en place. Une troisième ancre, hors de cette droite, lève l'ambiguïté. C'est pourquoi <code>orient</code> vérifie qu'exactement une orientation convient, au lieu de prendre la première : avec des ancres alignées, elle le signalerait.</p>
+      </div>
+
+      <h3>La réponse</h3>
+<pre><code class="language-python">
+def part2(wires, anchors=ANCHORS, wanted=WANTED):
+    x, y = orient(layout(wires), anchors)[wanted]
+    return f"{x},{y}"
+</code></pre>
+      <p>Les constantes <code>ANCHORS</code> et <code>WANTED = 2026</code> reprennent les valeurs de l'énoncé ; les paramètres permettent de tester l'exemple, où l'on cherche la lumière 7 avec d'autres ancres, et l'on obtient bien <code>12,22</code>. La réponse est écrite sous la forme <code>x,y</code> demandée.</p>
+      <p>Les deux parties restent indépendantes : la partie&nbsp;1 n'a pas besoin des positions, et l'épluchage est plus simple à justifier qu'un calcul de distances. On pourrait pourtant obtenir le milieu à partir de <code>layout</code> : c'est la lumière placée en (<var>n</var>&nbsp;//&nbsp;2,&nbsp;<var>n</var>&nbsp;//&nbsp;2), quelle que soit l'orientation. Les tests vérifient que les deux méthodes s'accordent.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties.</p>
+      <div class="code-file">days/day06/solution.py</div>
+<!-- code:days/day06/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 6: Obscured Airfield."""
+
+import sys
+from collections import deque
+from math import isqrt
+from pathlib import Path
+
+INSIDE = 4  # a light that is not on the border of a grid has four neighbours
+CORNER = 2  # a corner light has two
+
+# Part 2: where lights 1, 2 and 3 must go, and the light whose place we want.
+ANCHORS = {1: (47, 30), 2: (29, 59), 3: (56, 35)}
+WANTED = 2026
+
+# The eight ways to turn or flip a square, as functions of a position (x, y):
+# four rotations, then the same four after a flip that swaps x and y.
+SYMMETRIES = [
+    lambda x, y: (x, y),
+    lambda x, y: (-y, x),
+    lambda x, y: (-x, -y),
+    lambda x, y: (y, -x),
+    lambda x, y: (y, x),
+    lambda x, y: (-x, y),
+    lambda x, y: (-y, -x),
+    lambda x, y: (x, -y),
+]
+
+
+def parse(text):
+    """Map each light to the set of lights it is wired to.
+
+    A wire is listed once, under either of its two lights, so it is recorded
+    in both directions.
+    """
+    wires = {}
+    for line in text.split():
+        light, dash, others = line.partition("-")
+        if not dash or not others:
+            raise ValueError(f"malformed line {line!r}")
+        for other in others.split(","):
+            a, b = int(light), int(other)
+            if a == b:
+                raise ValueError(f"light {a} is wired to itself")
+            wires.setdefault(a, set()).add(b)
+            wires.setdefault(b, set()).add(a)
+    return wires
+
+
+def rings(wires):
+    """Peel the grid like an onion: its border, then the border of what is left...
+
+    A light is on the border when it has fewer than four neighbours among the
+    lights that are left. Removing a ring only changes the number of neighbours
+    of the lights next to it, so the next ring is looked for there.
+    """
+    neighbours = {light: len(others) for light, others in wires.items()}
+    left = set(wires)
+    ring = {light for light in left if neighbours[light] &lt; INSIDE}
+    peeled = []
+    while ring:
+        peeled.append(ring)
+        left -= ring
+        touched = set()
+        for light in ring:
+            for other in wires[light]:
+                if other in left:
+                    neighbours[other] -= 1
+                    touched.add(other)
+        ring = {light for light in touched if neighbours[light] &lt; INSIDE}
+    if left:
+        raise ValueError(f"{len(left)} lights are never on a border: not a grid")
+    return peeled
+
+
+def distances(wires, start):
+    """Number of wires on the shortest path from `start` to every light."""
+    distance = {start: 0}
+    queue = deque([start])
+    while queue:
+        light = queue.popleft()
+        for other in wires[light]:
+            if other not in distance:
+                distance[other] = distance[light] + 1
+                queue.append(other)
+    return distance
+
+
+def layout(wires):
+    """Give each light a position (x, y), 0 &lt;= x, y &lt; n, in one of the eight
+    orientations of the grid.
+
+    Corner a is put at (0, 0) and a neighbouring corner b at (n - 1, 0). In a
+    grid the shortest path from (0, 0) to (x, y) takes x + y wires, and the one
+    from (n - 1, 0) takes (n - 1 - x) + y: the two distances give x and y.
+    """
+    n = isqrt(len(wires))
+    if n * n != len(wires):
+        raise ValueError(f"{len(wires)} lights cannot form a square")
+    if n == 1:
+        return {light: (0, 0) for light in wires}
+    corners = sorted(light for light, others in wires.items() if len(others) == CORNER)
+    if len(corners) != 4:
+        raise ValueError(f"{len(corners)} corners instead of 4")
+    a = corners[0]
+    from_a = distances(wires, a)
+    b = next((c for c in corners if from_a.get(c) == n - 1), None)
+    if b is None:
+        raise ValueError(f"no corner {n - 1} wires away from corner {a}")
+    from_b = distances(wires, b)
+    position = {}
+    for light in wires:
+        if light not in from_a:
+            raise ValueError(f"light {light} is not connected to the others")
+        da, db = from_a[light], from_b[light]
+        position[light] = ((da - db + n - 1) // 2, (da + db - n + 1) // 2)
+    # Check the result: one light on each of the n * n places, every wire
+    # between two neighbouring places, and as many wires as a grid has.
+    if set(position.values()) != {(x, y) for x in range(n) for y in range(n)}:
+        raise ValueError("the lights do not fill the square: not a grid")
+    if sum(map(len, wires.values())) != 2 * 2 * n * (n - 1):
+        raise ValueError("wrong number of wires for a grid")
+    for light, others in wires.items():
+        x, y = position[light]
+        for other in others:
+            ox, oy = position[other]
+            if abs(x - ox) + abs(y - oy) != 1:
+                raise ValueError(f"wire {light}-{other} is not between neighbours")
+    return position
+
+
+def orient(position, anchors):
+    """Turn, flip and shift the positions so that each anchored light lands on
+    its target. Exactly one of the eight orientations must fit.
+    """
+    fitting = []
+    first, (fx, fy) = next(iter(anchors.items()))
+    for turn in SYMMETRIES:
+        turned = {light: turn(x, y) for light, (x, y) in position.items()}
+        # The shift that puts the first anchored light on its target...
+        dx, dy = fx - turned[first][0], fy - turned[first][1]
+        moved = {light: (x + dx, y + dy) for light, (x, y) in turned.items()}
+        # ...must put the other anchored lights on theirs too.
+        if all(moved[light] == target for light, target in anchors.items()):
+            fitting.append(moved)
+    if len(fitting) != 1:
+        raise ValueError(f"{len(fitting)} orientations fit the anchors instead of 1")
+    return fitting[0]
+
+
+def part1(wires):
+    peeled = rings(wires)
+    centre = peeled[-1] if peeled else set()
+    if len(centre) != 1:
+        raise ValueError(f"no single light in the middle: {sorted(centre)}")
+    return next(iter(centre))
+
+
+def part2(wires, anchors=ANCHORS, wanted=WANTED):
+    x, y = orient(layout(wires), anchors)[wanted]
+    return f"{x},{y}"
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day06.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    wires = parse(path.read_text())
+    print("Part 1:", part1(wires))
+    print("Part 2:", part2(wires))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day06.txt</code> :</p>
+<pre><code>python3 days/day06/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>Notons <var>N</var>&nbsp;=&nbsp;<var>n</var>² le nombre de lumières. Une grille a 2<var>n</var>(<var>n</var>&nbsp;−&nbsp;1) fils, soit moins de 2<var>N</var> : le nombre de fils est du même ordre que le nombre de lumières.</p>
+      <ul>
+        <li><strong>Lecture</strong> : chaque fil est rangé deux fois, en temps constant. Le coût est proportionnel à la taille du manuel, donc à <var>N</var>.</li>
+        <li><strong>Épluchage, première version</strong> : le tour <var>k</var> examine les (<var>n</var>&nbsp;−&nbsp;2<var>k</var>)² lumières restantes. La somme de ces carrés est de l'ordre de <var>n</var>³/6, soit <var>N</var><sup>1,5</sup>/6 : multiplier la taille de la grille par 4 multiplie le travail par 8.</li>
+        <li><strong>Épluchage, version finale</strong> : chaque lumière entre une fois dans un anneau, et chaque fil est examiné deux fois, une fois depuis chaque extrémité. Le coût est proportionnel à <var>N</var>.</li>
+        <li><strong>Positions</strong> : chaque parcours en largeur visite chaque lumière une fois et chaque fil deux fois, et il y en a deux. Les vérifications parcourent à nouveau lumières et fils. Le coût est proportionnel à <var>N</var>.</li>
+        <li><strong>Orientation</strong> : huit passages sur toutes les positions, soit 8<var>N</var> opérations. On pourrait n'appliquer chaque symétrie qu'aux trois ancres, puis à la seule lumière cherchée ; avec huit orientations, le gain ne change pas l'ordre de grandeur, et le code reste plus lisible ainsi.</li>
+      </ul>
+      <p>En mémoire, la solution garde la liste d'adjacence, les comptes de voisines, deux tables de distances et quelques tables de positions : tout est proportionnel à <var>N</var>. Pour l'entrée utilisée ici, 1&nbsp;681 lumières et 3&nbsp;280 fils, les deux réponses sont obtenues en quelques centièmes de seconde.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Un fil cité deux fois</h3>
+      <p>Si le manuel mentionnait un même fil sous ses deux lumières, ou deux fois sous la même, les ensembles de la liste d'adjacence n'en garderaient qu'un exemplaire. Les comptes de voisines restent justes.</p>
+      <h3>Une ligne mal formée</h3>
+      <p>Une ligne sans tiret, sans voisine après le tiret, ou dont un identifiant n'est pas un nombre, provoque une <code>ValueError</code>. Il en va de même pour une lumière reliée à elle-même, qui n'a pas de sens dans une grille.</p>
+      <h3>Une grille de côté pair</h3>
+      <p>Il n'y a pas de lumière exactement au milieu : l'épluchage se termine sur quatre lumières, et <code>part1</code> lève une <code>ValueError</code> qui les cite. La partie&nbsp;2, elle, fonctionne pour tout <var>n</var>.</p>
+      <h3>Un manuel qui ne décrit pas une grille</h3>
+      <p>L'épluchage ne vérifie pas complètement la forme du graphe : il détecte un groupe de lumières sans bord, comme une grille refermée sur elle-même en forme de tore, où toutes les lumières ont quatre voisines, mais il pourrait accepter d'autres formes. La partie&nbsp;1 fait confiance à l'énoncé sur ce point. <code>layout</code> est plus exigeante : un nombre de lumières qui n'est pas un carré, un nombre de coins différent de quatre, des lumières non reliées aux autres, des positions qui ne remplissent pas le carré ou un fil entre deux cases non voisines sont tous signalés par une <code>ValueError</code>.</p>
+      <h3>Une grille d'une seule lumière</h3>
+      <p>Elle n'a aucun fil, et le format du manuel ne permet pas de la décrire : une ligne doit citer au moins une voisine. <code>layout</code> traite tout de même ce cas, en plaçant la lumière en (0,&nbsp;0), pour rester cohérente si on l'appelle sur un dictionnaire construit autrement.</p>
+      <h3>Des ancres ambiguës ou impossibles</h3>
+      <p>Avec deux ancres seulement, ou trois ancres alignées, deux orientations conviennent. Avec des ancres incompatibles avec la grille, par exemple deux lumières voisines placées à trois unités l'une de l'autre, aucune ne convient. Dans les deux cas, <code>orient</code> lève une <code>ValueError</code> plutôt que de choisir. Une ancre ou une lumière cherchée qui n'existe pas dans le manuel provoque une <code>KeyError</code>.</p>
+      <h3>Le sens des axes</h3>
+      <p>Les figures dessinent <var>y</var> vers le bas, comme sur un écran ; l'énoncé ne précise pas le sens de ses axes. La réponse n'en dépend pas : les ancres fixent l'orientation, quel que soit le sens dans lequel on dessine les coordonnées.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre manuel. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée. Pour l'exemple, les ancres sont celles de l'exemple de l'énoncé ; le bouton « Coordonnées de l'énoncé » remplace les ancres et la lumière cherchée par celles de la vraie énigme.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> Les deux réponses, et la grille orientée selon les ancres : les anneaux y sont colorés alternativement, avec le milieu, les ancres et la lumière cherchée mis en évidence.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Une seule méthode.</strong> Réécrivez <code>part1</code> à partir de <code>layout</code>. Quelle version préférez-vous, et pourquoi&nbsp;? Laquelle vérifie le mieux que le manuel décrit une grille&nbsp;?</li>
+        <li><strong>Le milieu par les distances.</strong> Sans calculer de positions, montrez que le milieu est la seule lumière à la même distance des quatre coins. Écrivez la fonction correspondante avec quatre parcours en largeur.</li>
+        <li><strong>Des grilles rectangulaires.</strong> Que devient l'épluchage pour une grille de <var>m</var>&nbsp;×&nbsp;<var>n</var>&nbsp;? Sur quoi se termine-t-il&nbsp;? Comment adapter <code>layout</code> quand on ne connaît ni <var>m</var> ni <var>n</var>&nbsp;?</li>
+        <li><strong>Sans essayer les huit orientations.</strong> À partir des positions de 1, 2 et 3 avant et après, calculez directement l'orientation : les vecteurs de 1 vers 2 et de 1 vers 3 suffisent. Que se passe-t-il si les trois ancres sont alignées&nbsp;?</li>
+        <li><strong>Un fil coupé.</strong> Retirez un fil du manuel de l'exemple, puis d'une grande grille. Que répondent <code>rings</code> et <code>layout</code>&nbsp;? Peut-on retrouver le fil manquant&nbsp;?</li>
+        <li><strong>Mesurer la différence.</strong> Comptez les opérations des deux versions de <code>rings</code> sur des grilles de 11, 41, 101 et 301 lumières de côté, et vérifiez que le rapport suit bien <var>n</var>³ pour la première et <var>n</var>² pour la seconde.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day06.js"></script>
+</body>
+</html>

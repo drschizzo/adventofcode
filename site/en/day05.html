@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 5 · Rhythmic Factory — Advent of Code 2026</title>
+  <meta name="description" content="Finding every number a microwave with unusual buttons can display in three presses: a step-by-step explanation of the day 5 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="5">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 5 · December 5, 2026</p>
+    <h1>Rhythmic Factory</h1>
+    <p class="lead">A microwave displays a number, and each of its buttons changes that number in an unusual way: appending digits, multiplying, dividing, replacing one digit with another, switching to octal, erasing. We need every number that can be displayed with at most three presses. We start by trying every sequence of buttons, then notice that many of them end on the same number, and explore the numbers instead, one press at a time. In the second part the number of presses is no longer limited, but the screen shows only four digits; the same exploration applies, and that limit guarantees that it ends.</p>
+    <ul class="tags"><li>functions</li><li>closures</li><li>regular expressions</li><li>sets</li><li>breadth-first search</li><li>octal</li><li>termination</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="statement">The puzzle in brief</h2>
+      <p>A microwave displays a whole number, 0 at the start. Its buttons (the puzzle input, on a single line) change this number. There are six kinds, where <var>A</var> and <var>B</var> stand for numbers printed on the button:</p>
+      <ul>
+        <li><code>[A]</code> writes the digits of <var>A</var> to the right of the displayed number (if the screen shows 0, the 0 is replaced by <var>A</var>);</li>
+        <li><code>[*A]</code> multiplies the number by <var>A</var>;</li>
+        <li><code>[/A]</code> divides it by <var>A</var>, rounding down;</li>
+        <li><code>[A-&gt;B]</code> replaces every occurrence of <var>A</var> in the written number with <var>B</var>;</li>
+        <li><code>[oct]</code> replaces the number with the digits of its base-8 representation;</li>
+        <li><code>[bksp]</code> erases the rightmost digit (a one-digit number becomes 0).</li>
+      </ul>
+      <p>We must find every number that can be displayed with at most three button presses, and give their sum, counting each number once.</p>
+
+      <h2 id="example">Working through the example</h2>
+      <p>The example in the statement has six buttons: <code>[9] [*9] [/2] [1-&gt;9] [oct] [bksp]</code>. Figure&nbsp;1 reproduces them. You can press up to three times, then reset the screen to 0 and start again; the numbers from the statement's list that you have already obtained are outlined.</p>
+
+      <figure class="figure" id="fig-oven">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The example microwave. Below the screen are the 22 numbers that the statement says can be reached in at most three presses.</figcaption>
+      </figure>
+
+      <p>A few attempts are enough to make two observations.</p>
+      <p>The first is about the start: on 0, almost every button does nothing. <code>[*9]</code> gives 0&nbsp;×&nbsp;9&nbsp;=&nbsp;0, <code>[/2]</code> gives 0, <code>[bksp]</code> leaves 0, and so does <code>[oct]</code> (0 is written 0 in base 8), while <code>[1-&gt;9]</code> finds no 1 to replace. Only <code>[9]</code> changes the screen, so the first useful press is always <code>[9]</code>.</p>
+      <p>The second is that different sequences often lead to the same number. <code>[9][bksp]</code>, <code>[*9]</code> and the empty sequence all give 0; <code>[9][1-&gt;9]</code> and <code>[9]</code> both give 9. With six buttons there are 1&nbsp;+&nbsp;6&nbsp;+&nbsp;36&nbsp;+&nbsp;216&nbsp;=&nbsp;259 sequences of at most three presses (counting the empty one), yet they produce only 22 different numbers. This second observation is the one that will shape the solution.</p>
+
+      <div class="note">
+        <span class="label">Writing in base 8</span>
+        <p>Writing a number in <strong>base 8</strong> (or <strong>octal</strong>) means breaking it into powers of 8 instead of powers of 10. So 123&nbsp;=&nbsp;1&nbsp;×&nbsp;64&nbsp;+&nbsp;7&nbsp;×&nbsp;8&nbsp;+&nbsp;3 is written <code>173</code> in base 8. The <code>[oct]</code> button then reads those digits as if they formed a decimal number: the screen goes from 123 to 173. It is not merely a change of notation; the displayed value changes. For 9&nbsp;=&nbsp;1&nbsp;×&nbsp;8&nbsp;+&nbsp;1 we get 11, and for 11&nbsp;=&nbsp;1&nbsp;×&nbsp;8&nbsp;+&nbsp;3 we get 13: this is the sequence <code>[9][oct][oct]</code> in the list.</p>
+      </div>
+
+      <h2 id="buttons" data-toc="From buttons to functions">From buttons to functions</h2>
+      <p>What a button does depends only on the displayed number: it is given a number and returns another one. That is precisely what a <strong>function</strong> is. We can therefore represent each button by a Python function that takes the displayed value and returns the new one. For <code>[*9]</code>, that would be:</p>
+<pre><code class="language-python">
+lambda value: value * 9
+</code></pre>
+      <p>The <code>lambda</code> keyword creates a nameless function made of a single expression; here, the one that maps <code>value</code> to <code>value * 9</code>. Once the input has been read, the list of buttons becomes a list of functions, and pressing a button means writing <code>value = press(value)</code>, whatever the kind of button. The rest of the program no longer needs to know what each button looks like.</p>
+
+      <h3>Digits or a number?</h3>
+      <p>Three buttons can be expressed directly with integer arithmetic. <code>[*A]</code> is a multiplication. <code>[/A]</code> is <strong>integer division</strong>, written <code>//</code> in Python, which rounds down: <code>118 // 7</code> is 16. <code>[bksp]</code> removes the units digit, which also amounts to dividing by 10: <code>26 // 10</code> is 2, and <code>2 // 10</code> is 0, as the statement requires for a one-digit number.</p>
+      <p>The other three act on how the number is <em>written</em>, that is, on the string of its digits. We turn the number into a string with <code>str</code>, change the string, then turn it back into a number with <code>int</code>:</p>
+      <ul>
+        <li><code>[A]</code>: <code>int(str(value) + digits)</code>. When the screen shows 0, the statement says to replace the 0 rather than write after it, so we simply return <code>int(digits)</code>.</li>
+        <li><code>[A-&gt;B]</code>: <code>int(str(value).replace(old, new))</code>. The <code>replace</code> method replaces every occurrence of the string <code>old</code>.</li>
+        <li><code>[oct]</code>: <code>int(format(value, "o"))</code>. The <code>"o"</code> format produces the base-8 representation, without the <code>0o</code> prefix that the <code>oct</code> function would add.</li>
+      </ul>
+      <p>Converting back with <code>int</code> settles one detail: a replacement can create leading zeros. On 10, the <code>[1-&gt;0]</code> button produces the string <code>"00"</code>, which <code>int</code> reads as 0. That is indeed what a screen that shows numbers would display.</p>
+      <p>For the same reason, the numbers <var>A</var> and <var>B</var> read from the buttons are kept as strings. A <code>[05]</code> button, if there were one, would have to write two digits, <code>0</code> then <code>5</code>, not the number 5; and <code>[12-&gt;3]</code> must look for the digit sequence <code>12</code>.</p>
+
+      <h3>Building the functions</h3>
+      <p>We gather these cases into a <code>button</code> function that receives the description of a button and returns the matching function:</p>
+<pre><code class="language-python">
+def button(digits, factor, divisor, old, new, octal, backspace):
+    if digits is not None:
+        return lambda value: int(str(value) + digits) if value else int(digits)
+    if factor is not None:
+        return lambda value: value * int(factor)
+    if divisor is not None:
+        return lambda value: value // int(divisor)
+    if old is not None:
+        return lambda value: int(str(value).replace(old, new))
+    if octal is not None:
+        return lambda value: int(format(value, "o"))
+    return lambda value: value // 10
+</code></pre>
+      <p>Each <code>lambda</code> uses a variable of <code>button</code>, such as <code>factor</code>, which would normally disappear once <code>button</code> has returned. Python keeps it, though: a function created inside another one keeps access to the variables of the outer function. A function together with the variables it has captured is called a <strong>closure</strong>.</p>
+
+      <div class="note warn">
+        <span class="label">Why a separate function</span>
+        <p>A closure captures a <em>variable</em>, not the value it holds when the closure is created. If we wrote the <code>lambda</code>s directly inside the loop that reads the buttons, they would all share the same loop variable, and once the loop had finished they would all see the last button's value. Going through <code>button</code> gives each call its own variables, and each function keeps its own.</p>
+      </div>
+
+      <h3>Reading the input</h3>
+      <p>To recognise the buttons we use a <strong>regular expression</strong>, a pattern describing a family of strings. This one lists the six kinds of buttons separated by <code>|</code> ("or"); <code>\d+</code> stands for one or more digits, and each pair of parentheses captures part of the button:</p>
+<pre><code class="language-python">
+BUTTON = re.compile(r"\[(?:(\d+)|\*(\d+)|/(\d+)|(\d+)->(\d+)|(oct)|(bksp))\]")
+</code></pre>
+      <p>For <code>[1-&gt;9]</code>, the captured groups are <code>None, None, None, "1", "9", None, None</code>: only the two that belong to a replacement are filled in. This is why <code>button</code> takes seven arguments and checks which one is not <code>None</code>. The <code>parse</code> function walks through the buttons with <code>finditer</code> and checks that only spaces lie between them; an unknown button is reported rather than ignored (see <a href="#edge-cases">Edge cases</a>).</p>
+
+      <h2 id="sequences" data-toc="Trying every sequence">First idea: trying every sequence</h2>
+      <p>The most direct method is to press every possible sequence of 0, 1, 2 or 3 buttons and note the number obtained each time. The <code>itertools</code> module provides <code>product(buttons, repeat=n)</code>, which lists every sequence of <var>n</var> elements taken from <code>buttons</code>, repetitions allowed:</p>
+<pre><code class="language-python">
+def reachable(buttons, presses=3):
+    values = set()
+    for n in range(presses + 1):
+        for sequence in itertools.product(buttons, repeat=n):
+            value = 0
+            for press in sequence:
+                value = press(value)
+            values.add(value)
+    return values
+</code></pre>
+      <p>The numbers are stored in a <strong>set</strong>, a collection that keeps a single copy of each element: adding a number that is already there changes nothing. This is what guarantees that each number is counted only once in the sum.</p>
+      <p>With <var>b</var> buttons there are <var>b</var><sup><var>n</var></sup> sequences of <var>n</var> presses. For the six buttons of the example, that makes 259 sequences; for the nine buttons of the input used to write this page, 1&nbsp;+&nbsp;9&nbsp;+&nbsp;81&nbsp;+&nbsp;729&nbsp;=&nbsp;820. That is very few, and this solution is correct. It does, however, repeat a great deal of work, and that work grows very quickly with the number of presses, so it is worth seeing how to avoid it.</p>
+
+      <h2 id="layers" data-toc="Exploring the numbers">Exploring numbers rather than sequences</h2>
+      <p>Back to the second observation. <code>[9][1-&gt;9]</code> and <code>[9]</code> both display 9. What happens if we then press <code>[oct]</code>? Both give 11, because the button only sees the displayed number, not how we got there. More generally:</p>
+      <div class="note">
+        <span class="label">Observation</span>
+        <p>What can be reached from a number depends only on that number and on how many presses are left, not on the sequence that produced it.</p>
+      </div>
+      <p>So it is enough to explore each number once, and preferably as early as possible, when the most presses are left. We proceed in <strong>layers</strong>: layer 0 holds only 0; layer <var>k</var>&nbsp;+&nbsp;1 holds the numbers obtained by pressing each button from each number of layer <var>k</var>, <em>except</em> those already met in an earlier layer.</p>
+      <p>Why can a number that has already been met be set aside? If it was reached in layer <var>j</var>, with <var>j</var> presses, it has already been expanded with more presses left than it would have now. Everything it could lead to has therefore been reached already, or will be, by the exploration that starts from layer <var>j</var>.</p>
+      <p>Figure&nbsp;2 shows these layers for the example. For each layer it gives how many numbers are new and how many were already known; clicking a number shows a sequence that produces it.</p>
+
+      <figure class="figure wide" id="fig-layers">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Exploring the example layer by layer. Each layer contains only the numbers that appear in no earlier layer. Below the figure, the number of sequences that would have to be tried, compared with the number of computations actually carried out.</figcaption>
+      </figure>
+
+      <p>For three presses, the exploration makes 6 computations from 0, then 6 from 9, then 24 from the four numbers of layer 2: 36 computations in all. The first method tried 258 non-empty sequences, which amount to 6&nbsp;×&nbsp;1&nbsp;+&nbsp;36&nbsp;×&nbsp;2&nbsp;+&nbsp;216&nbsp;×&nbsp;3&nbsp;=&nbsp;726 presses. Layer 1 shows the gain clearly: five of the six buttons lead back to 0, which is dropped at once, whereas the first method went on to extend each of those five sequences as if it were new.</p>
+      <p>This procedure, which first explores everything one step from the start, then everything two steps away, and so on, is called a <strong>breadth-first search</strong>. The code follows the description exactly:</p>
+<pre><code class="language-python">
+def reachable(buttons, presses=PRESSES):
+    seen = {0}
+    frontier = {0}
+    for _ in range(presses):
+        frontier = {press(value) for value in frontier for press in buttons} - seen
+        seen |= frontier
+    return seen
+</code></pre>
+      <p><code>seen</code> holds every number met so far, <code>frontier</code> those of the latest layer. The central line is a <strong>set comprehension</strong>: it builds the set of <code>press(value)</code> for every number of the layer and every button, and the <code>-</code> operator then removes the numbers already seen. <code>seen |= frontier</code> adds the new layer to the numbers seen (<code>|</code> is the union of two sets). Since layer 0 is already in <code>seen</code>, the numbers reached in "at most" three presses are exactly those in <code>seen</code> at the end.</p>
+      <p>If a layer becomes empty, no new number can ever appear: the remaining rounds do nothing, and we could stop. With three presses, the check is not worth adding.</p>
+
+      <h3>The sum</h3>
+<pre><code class="language-python">
+def part1(buttons):
+    return sum(reachable(buttons))
+</code></pre>
+      <p>On the example, the resulting set is exactly the statement's list of 22 numbers, and their sum is 4,268.</p>
+
+      <h2 id="part-2" data-toc="Part 2">Part 2: as many presses as we like</h2>
+      <p>The limit changes nature. The number of presses is no longer bounded, but the screen can only show four digits: a button whose result would exceed 9,999 does nothing, and the screen keeps its value. On 8,192, for instance, <code>[*2]</code> would give 16,384, so the button has no effect. We still need the sum of every number that can be displayed. For the example, it is 35,332,647.</p>
+
+      <h3>Why the search ends</h3>
+      <p>With no bound on the number of presses, we can no longer list the sequences: there are infinitely many. The layered exploration does not need that bound. It stops on its own in two situations: when the allowed number of presses is reached, as in part&nbsp;1, or when a layer is empty. In the second case, no new number appeared at the last press, so none can appear afterwards, since every later layer would be built from an empty one.</p>
+      <p>The layers still have to become empty eventually. This is where the limited screen comes in: there are only 10,000 possible numbers, from 0 to 9,999. Each non-empty layer brings at least one number never seen before; after at most 10,000 layers there is none left to discover. In practice far fewer are needed: 15 presses are enough for the example, and the sixteenth brings nothing.</p>
+
+      <div class="note warn">
+        <span class="label">With no limit at all</span>
+        <p>If we removed both the bound on presses and the screen limit, the search might never stop: with a <code>[9]</code> button, every layer contains a number longer than all the previous ones, 9, 99, 999, and so on. It is the four-digit screen that makes part&nbsp;2 computable.</p>
+      </div>
+
+      <h3>A button that does nothing</h3>
+      <p>How do we express "the button does nothing"? The most literal way would be to replace, inside the comprehension, a result that is too large with the starting value. But that value belongs to the layer being expanded: it is therefore already in <code>seen</code>, and the <code>- seen</code> subtraction would remove it straight away. A press with no effect never produces a new number. So it is enough to discard the results that are too large:</p>
+<pre><code class="language-python">
+results = {press(value) for value in frontier for press in buttons}
+if largest is not None:
+    results = {value for value in results if value &lt;= largest}
+frontier = results - seen
+</code></pre>
+      <p>The oversized result is computed, then thrown away; it is never displayed, so it never serves as the starting point of another press.</p>
+
+      <h3>Generalising rather than duplicating</h3>
+      <p>The two parts differ only in their limits. Instead of writing a second function, we give <code>reachable</code> two optional parameters: <code>presses</code>, the number of presses allowed, and <code>largest</code>, the largest number the screen can show. The value <code>None</code> means "no limit". The <code>for</code> loop becomes a <code>while</code> loop, which stops when the layer is empty or when the number of presses has been reached:</p>
+<pre><code class="language-python">
+def reachable(buttons, presses=None, largest=None):
+    seen = {0}
+    frontier = {0}
+    done = 0
+    while frontier and (presses is None or done &lt; presses):
+        results = {press(value) for value in frontier for press in buttons}
+        if largest is not None:
+            results = {value for value in results if value &lt;= largest}
+        frontier = results - seen
+        seen |= frontier
+        done += 1
+    return seen
+
+
+def part1(buttons):
+    return sum(reachable(buttons, presses=PRESSES))
+
+
+def part2(buttons):
+    return sum(reachable(buttons, largest=LARGEST))
+</code></pre>
+      <p>The constants <code>PRESSES = 3</code> and <code>LARGEST = 9999</code> name the two limits of the statement. Part&nbsp;1 behaves exactly as before: its screen was not limited, and the <code>frontier</code> test only ends early a loop that would have found nothing more.</p>
+
+      <h3>A map of the 10,000 numbers</h3>
+      <p>Since the screen shows only 10,000 numbers, we can draw them all. Figure&nbsp;3 lays them out on a square of 100 rows of 100 cells: the cell in row <var>i</var> and column <var>j</var> stands for the number 100&nbsp;×&nbsp;<var>i</var>&nbsp;+&nbsp;<var>j</var>, from 0 at the top left to 9,999 at the bottom right. Changing the number of presses shows the layers of the exploration filling in.</p>
+
+      <figure class="figure" id="fig-map">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> The numbers from 0 to 9,999 with the example buttons, in rows of 100. Hovering over a cell gives the number of presses needed to reach it and a sequence that produces it.</figcaption>
+      </figure>
+
+      <p>Several things can be read from this map. The first presses reach scattered numbers related to 9: 99, 81, 999, 729… The layers grow until the ninth press, which alone brings 1,985 new numbers, then shrink as fewer numbers remain to be found. At the fifteenth press the last ones appear. In all, 8,040 numbers out of 10,000 can be reached; the others, such as 1,596, cannot be produced by any sequence of buttons that respects the screen limit.</p>
+      <p>On the input used to write this page, 8,400 numbers can be reached, and 11 presses are enough to obtain them all.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution, as it appears in the repository, with both parts.</p>
+      <div class="code-file">days/day05/solution.py</div>
+<!-- code:days/day05/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 5: Rhythmic Factory."""
+
+import re
+import sys
+from pathlib import Path
+
+PRESSES = 3  # part 1: at most three presses
+LARGEST = 9999  # part 2: the screen shows at most four digits
+
+# One pattern per kind of button. The operands are kept as strings: appending
+# and replacing work on the digits of the displayed value, not on its size.
+BUTTON = re.compile(r"\[(?:(\d+)|\*(\d+)|/(\d+)|(\d+)-&gt;(\d+)|(oct)|(bksp))\]")
+
+
+def parse(text):
+    """Turn the list of buttons into functions from a value to a value."""
+    buttons = []
+    position = 0
+    for match in BUTTON.finditer(text):
+        if text[position:match.start()].strip():
+            raise ValueError(f"unexpected text {text[position:match.start()].strip()!r}")
+        position = match.end()
+        buttons.append(button(*match.groups()))
+    if text[position:].strip():
+        raise ValueError(f"unexpected text {text[position:].strip()!r}")
+    return buttons
+
+
+def button(digits, factor, divisor, old, new, octal, backspace):
+    """Build the function of one button from the groups of BUTTON."""
+    if digits is not None:
+        # A 0 on the screen is replaced, so "0" then "3" gives 3, not 03.
+        return lambda value: int(str(value) + digits) if value else int(digits)
+    if factor is not None:
+        return lambda value: value * int(factor)
+    if divisor is not None:
+        if int(divisor) == 0:
+            raise ValueError("division by zero")
+        return lambda value: value // int(divisor)
+    if old is not None:
+        # int() drops the leading zeros a replacement may create ("10", 1-&gt;0).
+        return lambda value: int(str(value).replace(old, new))
+    if octal is not None:
+        return lambda value: int(format(value, "o"))
+    return lambda value: value // 10  # bksp: 7 // 10 is 0, as the statement wants
+
+
+def reachable(buttons, presses=None, largest=None):
+    """Every value reachable from 0 with at most `presses` button presses.
+
+    The values are explored press after press: `frontier` holds the values
+    first reached with the previous press. A value already seen leads to the
+    same values as before, so it is not explored again.
+
+    presses=None allows any number of presses: the search stops when a press
+    brings no new value. With `largest`, a button whose result would not fit
+    on the screen does nothing; the value it leaves is already seen, so that
+    result is simply dropped. Without either limit the search may never end:
+    a [9] button alone makes 9, 99, 999... forever.
+    """
+    seen = {0}
+    frontier = {0}
+    done = 0
+    while frontier and (presses is None or done &lt; presses):
+        results = {press(value) for value in frontier for press in buttons}
+        if largest is not None:
+            results = {value for value in results if value &lt;= largest}
+        frontier = results - seen
+        seen |= frontier
+        done += 1
+    return seen
+
+
+def part1(buttons):
+    return sum(reachable(buttons, presses=PRESSES))
+
+
+def part2(buttons):
+    return sum(reachable(buttons, largest=LARGEST))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day05.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    buttons = parse(path.read_text())
+    print("Part 1:", part1(buttons))
+    print("Part 2:", part2(buttons))
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day05.txt</code>:</p>
+<pre><code>python3 days/day05/solution.py</code></pre>
+
+      <h2 id="cost">How much work does it take?</h2>
+      <p>Let <var>b</var> be the number of buttons and <var>p</var> the number of presses allowed.</p>
+      <ul>
+        <li>Trying every sequence takes 1&nbsp;+&nbsp;<var>b</var>&nbsp;+&nbsp;<var>b</var>²&nbsp;+&nbsp;…&nbsp;+&nbsp;<var>b</var><sup><var>p</var></sup> sequences, that is, on the order of <var>b</var><sup><var>p</var></sup>: the number of sequences is multiplied by <var>b</var> with each extra press. This is called <strong>exponential</strong> growth.</li>
+        <li>The layered exploration makes <var>b</var> computations for each distinct number it meets (except those in the last layer). If <var>V</var> is the number of reachable numbers, its cost is on the order of <var>b</var>&nbsp;×&nbsp;<var>V</var>. It keeps the <var>V</var> numbers of <code>seen</code> in memory.</li>
+      </ul>
+      <p><var>V</var> cannot exceed the number of sequences, and in practice it is much smaller. On the input used to write this page (nine buttons), the following table compares the two quantities for different numbers of presses:</p>
+      <table class="codes">
+        <thead><tr><th>At most presses</th><th style="text-align:right">Sequences</th><th style="text-align:right">Distinct numbers</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td class="n">10</td><td class="n">4</td></tr>
+          <tr><td>2</td><td class="n">91</td><td class="n">18</td></tr>
+          <tr><td>3</td><td class="n">820</td><td class="n">87</td></tr>
+          <tr><td>4</td><td class="n">7,381</td><td class="n">433</td></tr>
+          <tr><td>5</td><td class="n">66,430</td><td class="n">2,250</td></tr>
+        </tbody>
+      </table>
+      <p>The number of sequences is multiplied by 9 with each press, the number of distinct values by about 5. Both still grow exponentially: the layered exploration does not change the nature of the problem, but it pushes back considerably the point at which it becomes too expensive.</p>
+      <p>One last cost is less visible: the size of the numbers. Each press of an <code>[A]</code> button adds digits, and so does each <code>[*A]</code>. Python integers have no maximum size, which rules out any overflow, but operations on very large numbers cost more than on small ones. With three presses, the numbers in the example stay below 1,000.</p>
+      <p>In part&nbsp;2, the screen limit makes the analysis simpler. Each number from 0 to 9,999 is expanded at most once, with <var>b</var> computations: at most 10,000&nbsp;×&nbsp;<var>b</var> computations in all, however many presses are needed. For the example, 8,040 reachable numbers and 6 buttons make about 48,000 computations; the solution answers in a few hundredths of a second. Memory is limited to the at most 10,000 numbers of <code>seen</code>. Intermediate results can exceed four digits, but they are discarded at once, so they never grow beyond a single press.</p>
+
+      <h2 id="edge-cases">Edge cases</h2>
+      <h3>The screen shows 0</h3>
+      <p>This is the only special case in the statement, for the <code>[A]</code> button: <code>int(str(value) + digits) if value else int(digits)</code>. A <code>[0]</code> button pressed on 0 therefore leaves 0. For the other buttons, 0 is nothing special: <code>[0-&gt;8]</code> does turn 0 into 8, since <code>str(0)</code> is <code>"0"</code>.</p>
+      <h3>Leading zeros</h3>
+      <p>A replacement can produce a string such as <code>"00"</code> or <code>"05"</code>; <code>int</code> reads it as 0 or 5. The displayed number never keeps leading zeros.</p>
+      <h3>Division by zero</h3>
+      <p>A <code>[/0]</code> button makes no sense. <code>parse</code> rejects it with a <code>ValueError</code> as soon as it is read, instead of letting the error surface in the middle of the exploration.</p>
+      <h3>Negative numbers</h3>
+      <p>No button can produce one: we start from 0, multiply and divide by positive numbers, and the strings we manipulate contain only digits. The <code>//</code> division rounds down, which for a positive number amounts to truncating, as the statement requires.</p>
+      <h3>An unknown button, or no button at all</h3>
+      <p>Text that matches no kind of button, such as <code>[sqrt]</code>, raises a <code>ValueError</code>. An input with no button at all is accepted: only 0 is reachable, and the sum is 0.</p>
+      <h3>Neither a bound on presses nor a screen limit</h3>
+      <p>Calling <code>reachable(buttons)</code> with neither parameter may never return, as we saw in part&nbsp;2. This is not a flaw of the statement, which always gives a limit; the function's documentation points it out, and each part passes its own limit explicitly.</p>
+      <h3>A button that never fits on the screen</h3>
+      <p>A button that would always exceed four digits, such as <code>[99999]</code>, never produces a new number in part&nbsp;2: all its results are discarded. It therefore does not change the answer, and the exploration handles it with no special case.</p>
+
+      <h2 id="try">Try it with your data</h2>
+      <p>You can paste your own line of buttons here and choose the number of presses (part&nbsp;1), or tick the part&nbsp;2 box to limit the screen to four digits without limiting the presses. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere. Hovering over a number shows a sequence that produces it.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Sum of the reachable numbers and list of the smallest ones. The computation stops if a layer needs more than two million computations.</figcaption>
+      </figure>
+
+      <h2 id="exercises">Going further</h2>
+      <ol>
+        <li><strong>The shortest path.</strong> Change <code>reachable</code> so that it returns, for each number, the smallest number of presses needed to obtain it. Why does breadth-first search guarantee that this number is indeed the smallest?</li>
+        <li><strong>Recovering the sequence.</strong> For each new number, remember the number and the button that produced it, then rebuild a sequence of buttons that leads to a given number, as Figure&nbsp;2 does.</li>
+        <li><strong>Stopping early.</strong> Find a list of buttons for which the exploration produces no new number after a few presses, however many presses are allowed. Add the corresponding stop to <code>reachable</code>.</li>
+        <li><strong>Measuring the difference.</strong> Count the function calls made by the two versions of <code>reachable</code> for 1 to 6 presses on your own input, and plot both curves on a logarithmic scale.</li>
+        <li><strong>A new button.</strong> Add a <code>[rev]</code> button that reverses the order of the digits (123 becomes 321). Which parts of the code have to change, and which stay the same?</li>
+        <li><strong>Reaching a given number.</strong> With the example buttons, what is the smallest number of presses needed to display 1,000? And 7?</li>
+        <li><strong>Unreachable numbers.</strong> With the four-digit screen, 1,596 cannot be reached with the example buttons. Explain why by running the buttons backwards: from which numbers could <code>[9]</code>, <code>[*9]</code> or <code>[/2]</code> lead to 1,596?</li>
+        <li><strong>A bigger screen.</strong> Measure how many numbers can be reached, and how many presses are needed, when the screen shows 3, 4, 5 and then 6 digits. How does the running time change?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Day navigation"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day05.js"></script>
+</body>
+</html>
