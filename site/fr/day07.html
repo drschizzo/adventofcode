@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 7 · Les coulées de lave — Advent of Code 2026</title>
+  <meta name="description" content="Retrouver la position d'une pelle à partir d'instructions qui dépendent les unes des autres : explication pas à pas de la solution du jour 7.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="7">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 7 · 7 décembre 2026</p>
+    <h1>Les coulées de lave</h1>
+    <p class="original">Titre original : « Lava Flows »</p>
+    <p class="lead">Une liste d'instructions situe des lieux sur un plan : certains par leurs coordonnées, d'autres par un décalage depuis un autre lieu, d'autres encore à mi-chemin entre deux lieux. Il faut en déduire la position de la pelle. On suit d'abord le raisonnement de l'énoncé, qui part de la pelle et remonte vers ce qu'il faut connaître. L'entrée réelle réserve ensuite deux surprises : des lieux décrits plusieurs fois et des noms qui ne sont jamais décrits. On renverse alors le sens du calcul : on part des lieux connus et on propage leurs positions, jusqu'à ce que plus rien ne puisse être déduit. Dans la seconde partie, il faut trouver un lieu qu'aucune instruction ne décrit : on lit alors chaque instruction comme une équation, et l'on résout toutes les équations ensemble par la méthode d'élimination de Gauss.</p>
+    <ul class="tags"><li>expressions régulières</li><li>dépendances</li><li>récursivité</li><li>graphe</li><li>tri topologique</li><li>fractions</li><li>systèmes linéaires</li><li>élimination de Gauss</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Chaque ligne de l'entrée situe un lieu, désigné par un nom en lettres capitales, d'une de trois manières :</p>
+      <ul>
+        <li><code>X is at 123,456</code> : <var>X</var> est aux coordonnées (123, 456) ;</li>
+        <li><code>Y is -2,+8 from X</code> : <var>Y</var> s'obtient en partant de <var>X</var> et en se décalant de −2 sur la première coordonnée et de +8 sur la seconde ;</li>
+        <li><code>Z is between X and Y</code> : <var>Z</var> est exactement au milieu de <var>X</var> et de <var>Y</var>.</li>
+      </ul>
+      <p>Il faut trouver les coordonnées du lieu nommé <code>SHOVEL</code> (la pelle). L'énoncé prévient que la liste contient beaucoup d'instructions sans rapport avec elle.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>L'exemple de l'énoncé compte huit lignes :</p>
+<pre><code>A is at 10606,13707
+B is +17,-161 from A
+C is -91,+60 from D
+E is at 10379,13888
+G is +0,-0 from H
+SHOVEL is between F and C
+F is at 9960,13817
+D is between E and B</code></pre>
+      <p>L'ordre des lignes n'a rien à voir avec l'ordre dans lequel on peut les utiliser. <code>C</code> est défini à partir de <code>D</code>, qui n'est décrit qu'à la dernière ligne ; <code>SHOVEL</code> apparaît avant <code>F</code>, dont il a besoin. On ne peut donc pas lire les lignes de haut en bas en calculant au fur et à mesure.</p>
+      <p>L'énoncé procède à rebours. <code>SHOVEL</code> est au milieu de <code>F</code> et <code>C</code> ; <code>F</code> est connu, mais pas <code>C</code>. <code>C</code> dépend de <code>D</code>, qui dépend de <code>E</code> (connu) et de <code>B</code>, qui dépend de <code>A</code> (connu). On peut alors calculer <code>B</code>, puis <code>D</code>, puis <code>C</code>, et enfin <code>SHOVEL</code>. La figure&nbsp;1 rejoue ce raisonnement.</p>
+
+      <figure class="figure" id="fig-backward">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Le raisonnement de l'énoncé sur l'exemple. La ligne « En attente » montre les lieux dont on cherche la position, du premier demandé (à gauche) au plus récent (en rouge). Sur le plan, une flèche relie un lieu à celui qu'on obtient par un décalage, et un trait pointillé relie les deux lieux dont un troisième est le milieu. Les coordonnées croissent vers la droite et vers le bas.</figcaption>
+      </figure>
+
+      <p>Deux remarques. D'abord, <code>G</code> n'intervient jamais : il est défini à partir de <code>H</code>, qui n'est décrit nulle part. C'est l'une des instructions « sans rapport » annoncées, et on ne pourrait pas la calculer de toute façon. Ensuite, chaque instruction se traduit par un calcul très simple ; toute la difficulté est dans l'<em>ordre</em> des calculs.</p>
+      <p>Sur l'exemple, la pelle est en (10185, 13797).</p>
+
+      <h2 id="lire" data-toc="Lire les instructions">Lire les instructions</h2>
+      <p>Pour reconnaître les trois formes de ligne, on utilise trois <strong>expressions régulières</strong>, des motifs qui décrivent une famille de chaînes de caractères. <code>[A-Z]+</code> désigne une ou plusieurs lettres capitales, <code>-?\d+</code> un entier éventuellement précédé d'un signe moins, <code>[+-]\d+</code> un entier toujours précédé d'un signe ; chaque paire de parenthèses capture une partie de la ligne :</p>
+<pre><code class="language-python">
+AT = re.compile(r"([A-Z]+) is at (-?\d+),(-?\d+)")
+FROM = re.compile(r"([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)")
+BETWEEN = re.compile(r"([A-Z]+) is between ([A-Z]+) and ([A-Z]+)")
+</code></pre>
+      <p>La méthode <code>fullmatch</code> exige que le motif couvre toute la ligne : une ligne qui ne correspond à aucune des trois formes est signalée par une erreur plutôt qu'ignorée. Chaque ligne devient une <strong>règle</strong>, un tuple dont le premier élément indique la sorte : <code>("at", x, y)</code>, <code>("from", dx, dy, autre)</code> ou <code>("between", premier, second)</code>. Python lit sans difficulté <code>int("+17")</code> comme 17 et <code>int("-0")</code> comme 0.</p>
+      <p>Deux petites fonctions décrivent ensuite ce que chaque règle demande et ce qu'elle produit. <code>needs</code> donne l'ensemble des noms dont il faut connaître la position avant d'appliquer la règle ; <code>apply</code> calcule la position une fois ces noms connus, <code>known</code> étant un dictionnaire qui associe à chaque nom déjà placé sa position :</p>
+<pre><code class="language-python">
+def needs(rule):
+    kind = rule[0]
+    if kind == "from":
+        return {rule[3]}
+    if kind == "between":
+        return {rule[1], rule[2]}
+    return set()
+
+
+def apply(rule, known):
+    kind = rule[0]
+    if kind == "at":
+        return Fraction(rule[1]), Fraction(rule[2])
+    if kind == "from":
+        x, y = known[rule[3]]
+        return x + rule[1], y + rule[2]
+    (x1, y1), (x2, y2) = known[rule[1]], known[rule[2]]
+    return (x1 + x2) / 2, (y1 + y2) / 2
+</code></pre>
+
+      <div class="note">
+        <span class="label">Pourquoi des fractions</span>
+        <p>Le milieu de deux points n'a pas toujours des coordonnées entières : entre 0 et 3, il est en 1,5. L'énoncé ne dit pas que ce cas est exclu. En Python, <code>(0 + 3) / 2</code> donne le nombre à virgule flottante <code>1.5</code>, qui est ici exact, mais l'exactitude des nombres à virgule flottante dépend de leur taille et du nombre de divisions successives. Le module <code>fractions</code> fournit le type <code>Fraction</code>, qui représente un nombre rationnel par un numérateur et un dénominateur entiers : <code>Fraction(3) / 2</code> vaut exactement 3/2, quels que soient les calculs qui suivent. Les positions sont donc des fractions ; une fraction entière s'affiche comme un entier (<code>str(Fraction(10185))</code> donne <code>"10185"</code>).</p>
+      </div>
+
+      <h2 id="rebours" data-toc="Remonter depuis la pelle">Première idée : remonter depuis la pelle</h2>
+      <p>Le raisonnement de l'énoncé se traduit directement. Pour connaître la position d'un lieu, on regarde sa règle ; pour chaque nom dont elle a besoin, on cherche d'abord la position de ce nom, par le même procédé ; puis on applique la règle. Une fonction qui s'appelle elle-même de cette façon est dite <strong>récursive</strong>. Si l'on range les règles dans un dictionnaire <code>instructions</code> qui associe à chaque nom sa règle :</p>
+<pre><code class="language-python">
+def position(name, instructions, known):
+    if name not in known:
+        rule = instructions[name]
+        for other in needs(rule):
+            position(other, instructions, known)
+        known[name] = apply(rule, known)
+    return known[name]
+</code></pre>
+      <p>L'appel <code>position("SHOVEL", instructions, {})</code> reproduit exactement la figure&nbsp;1. La ligne « En attente » de la figure correspond aux appels en cours : <code>position("SHOVEL")</code> attend <code>position("C")</code>, qui attend <code>position("D")</code>, etc. Le dictionnaire <code>known</code> joue le rôle de <strong>mémoire</strong> : un lieu déjà placé n'est pas recalculé, même s'il est demandé plusieurs fois.</p>
+      <p>Cette méthode a une qualité : elle ne consulte que les instructions dont la pelle dépend. <code>G</code> n'est jamais examiné, et l'absence de <code>H</code> ne pose donc aucun problème.</p>
+
+      <h2 id="entree" data-toc="Ce que l'exemple ne montrait pas">Ce que l'exemple ne montrait pas</h2>
+      <p>Pour ranger les règles dans un dictionnaire, il faut que chaque nom soit décrit une seule fois. C'est le cas dans l'exemple, mais pas dans l'entrée utilisée pour écrire cette page. Voici ce qu'on y trouve :</p>
+      <table class="codes">
+        <thead><tr><th>Dans l'entrée</th><th style="text-align:right">Nombre</th></tr></thead>
+        <tbody>
+          <tr><td>lignes « is at »</td><td class="n">118</td></tr>
+          <tr><td>lignes « from »</td><td class="n">348</td></tr>
+          <tr><td>lignes « between »</td><td class="n">328</td></tr>
+          <tr><td>noms décrits</td><td class="n">603</td></tr>
+          <tr><td>noms décrits deux fois</td><td class="n">175</td></tr>
+          <tr><td>noms décrits trois fois</td><td class="n">8</td></tr>
+          <tr><td>noms cités mais jamais décrits</td><td class="n">282</td></tr>
+        </tbody>
+      </table>
+      <p>Un nom décrit plusieurs fois a plusieurs règles, et rien n'indique laquelle utiliser. En les examinant, on constate que, pour chaque lieu qu'on peut effectivement placer, une seule de ses descriptions aboutit : les autres dépendent, directement ou non, d'un nom jamais décrit. Elles sont, comme <code>G</code> dans l'exemple, des impasses.</p>
+      <p>La version récursive pourrait s'en accommoder : face à plusieurs règles, essayer la première, et si elle mène à un nom introuvable, revenir en arrière pour essayer la suivante. Ce procédé s'appelle le <strong>retour sur trace</strong> (<em>backtracking</em>). Il fonctionne, mais il complique la fonction, et une même impasse peut être explorée plusieurs fois par des chemins différents si l'on ne mémorise pas aussi les échecs.</p>
+      <p>Il faut être honnête sur un point : sur l'entrée utilisée pour écrire cette page, aucun des 155 lieux dont dépend la pelle n'est décrit plusieurs fois. La version récursive, appliquée à partir de <code>SHOVEL</code>, aurait donc donné la bonne réponse, à condition de ne pas échouer dès la lecture sur les doublons d'autres lieux. Mais rien dans l'énoncé ne le garantit. On cherche donc une méthode qui n'a jamais à choisir.</p>
+
+      <h2 id="propager" data-toc="Partir de ce qu'on sait">Deuxième idée : partir de ce qu'on sait</h2>
+      <p>Renversons le sens du raisonnement. Au lieu de partir de ce qu'on cherche, partons de ce qu'on sait. Les lieux décrits par « is at » sont connus d'emblée. Une fois <code>A</code> connu, la règle de <code>B</code> (« +17,−161 from A ») n'attend plus rien : on peut l'appliquer. Une fois <code>E</code> et <code>B</code> connus, celle de <code>D</code> peut l'être aussi, et ainsi de suite. On applique ainsi toutes les règles dont les noms nécessaires sont connus, jusqu'à ce qu'il n'en reste plus aucune applicable.</p>
+      <p>Cette méthode n'a jamais à choisir entre deux descriptions d'un même lieu. La première qui devient applicable le place ; une description qui dépend d'un nom jamais décrit ne devient jamais applicable, et elle est simplement laissée de côté. Si deux descriptions deviennent applicables, on peut vérifier qu'elles donnent la même position.</p>
+
+      <h3>Compter ce qui manque</h3>
+      <p>Comment savoir efficacement qu'une règle devient applicable&nbsp;? On pourrait, après chaque lieu placé, parcourir toutes les règles pour voir lesquelles le sont devenues. Avec <var>n</var> règles, cela ferait jusqu'à <var>n</var> parcours de <var>n</var> règles. On fait mieux en tenant, pour chaque règle, le <strong>nombre de noms qui lui manquent encore</strong>. Au départ, ce nombre vaut 0 pour une règle « at », 1 pour une règle « from » et 2 pour une règle « between ». Quand un lieu est placé, seules les règles qui le citent perdent un nom manquant ; on les retrouve grâce à un dictionnaire <code>users</code> qui associe à chaque nom la liste des règles qui en ont besoin. Une règle dont le compte tombe à 0 rejoint la file des règles prêtes.</p>
+      <p>La figure&nbsp;2 déroule ce procédé sur l'exemple.</p>
+
+      <figure class="figure" id="fig-forward">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> La propagation sur l'exemple. Pour chaque instruction, le nombre de noms dont la position manque encore. Les instructions prêtes (en vert) sont appliquées dans l'ordre où elles le sont devenues ; chacune place un lieu et diminue le compte des instructions qui le citent.</figcaption>
+      </figure>
+
+      <p>Les trois lieux donnés directement, <code>A</code>, <code>E</code> et <code>F</code>, sont placés en premier. <code>A</code> débloque <code>B</code> ; <code>E</code> et <code>F</code> font seulement passer de 2 à 1 les comptes de <code>D</code> et de <code>SHOVEL</code>. <code>B</code> débloque alors <code>D</code>, qui débloque <code>C</code>, qui débloque enfin <code>SHOVEL</code>. L'instruction de <code>G</code> garde un nom manquant jusqu'à la fin : <code>H</code> n'est jamais placé, puisqu'il n'est jamais décrit.</p>
+      <p>Les lieux sont placés dans un ordre où chacun vient après tous ceux dont il dépend. Un tel ordre s'appelle un <strong>ordre topologique</strong>, et la méthode qui le construit en comptant les dépendances restantes est connue sous le nom d'<strong>algorithme de Kahn</strong>. On l'utilise classiquement pour ordonner des tâches qui dépendent les unes des autres, comme les étapes de compilation d'un programme.</p>
+
+      <h3>Le code</h3>
+      <p>On garde les instructions dans une liste de paires (nom, règle), sans exiger qu'un nom soit unique. La fonction <code>locate</code> suit la description pas à pas :</p>
+<pre><code class="language-python">
+def locate(instructions):
+    users = {}
+    missing = []
+    ready = deque()
+    for index, (name, rule) in enumerate(instructions):
+        needed = needs(rule)
+        missing.append(len(needed))
+        for other in needed:
+            users.setdefault(other, []).append(index)
+        if not needed:
+            ready.append(index)
+
+    known = {}
+    while ready:
+        name, rule = instructions[ready.popleft()]
+        position = apply(rule, known)
+        if name in known:
+            if known[name] != position:
+                raise ValueError(f"{name} is placed at two different positions")
+            continue
+        known[name] = position
+        for index in users.get(name, []):
+            missing[index] -= 1
+            if missing[index] == 0:
+                ready.append(index)
+    return known
+</code></pre>
+      <p>Une instruction est désignée par sa position <code>index</code> dans la liste. La première boucle remplit <code>users</code> et <code>missing</code>, et met dans la file <code>ready</code> les règles qui n'ont besoin de rien. La file est un <code>deque</code> (du module <code>collections</code>), une liste qu'on peut vider par le début en temps constant avec <code>popleft</code>. La seconde boucle applique une règle prête ; si son lieu est déjà placé par une autre description, elle vérifie seulement que les deux positions coïncident. Sinon, elle place le lieu et décrémente le compte de chaque règle qui le cite.</p>
+      <p>Une règle « between X and X », qui demanderait le milieu d'un lieu avec lui-même, ne pose pas de problème : <code>needs</code> renvoie un ensemble, qui ne contient <code>X</code> qu'une fois ; le compte de cette règle part donc de 1, et sa position est celle de <code>X</code>.</p>
+      <p>La réponse s'obtient en cherchant la pelle parmi les lieux placés :</p>
+<pre><code class="language-python">
+def part1(instructions, target=TARGET):
+    known = locate(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+</code></pre>
+      <p>La fonction <code>show</code> écrit la position sous la forme <code>x,y</code> attendue par le site de l'Advent of Code.</p>
+
+      <h3>Ce que la propagation calcule de plus</h3>
+      <p>La propagation place tous les lieux qu'il est possible de placer, et pas seulement ceux dont la pelle dépend. Sur l'entrée utilisée pour écrire cette page, elle en place 238 sur 603 ; la pelle ne dépend que de 155 d'entre eux, et la plus longue chaîne de dépendances, de la pelle jusqu'à un lieu donné directement, compte 17 lieux. Les autres calculs sont inutiles pour la réponse, mais ils sont peu nombreux et chacun est très rapide. En échange, on n'a jamais à choisir entre plusieurs descriptions, et la fonction n'est pas récursive. Un seul des 238 lieux placés tombe sur une demi-unité ; il ne fait pas partie de ceux dont dépend la pelle.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : sous la croix</h2>
+      <p>La pelle est trouvée, mais personne ne sait où le tonneau a été enterré. L'elfe se souvient seulement qu'il l'a été « sous un grand X ». Il faut donc les coordonnées de <code>X</code>.</p>
+      <p>Dans l'entrée utilisée pour écrire cette page, <code>X</code> est bien un nom de lieu, mais aucune instruction ne le décrit : il n'apparaît que dans une seule ligne, de la forme « … is −49,−130 from X ». C'est l'un des 282 noms cités et jamais décrits. La propagation de la partie&nbsp;1 ne peut donc pas le placer : elle ne calcule un lieu qu'à partir de sa propre description.</p>
+
+      <h3>Lire les instructions dans les deux sens</h3>
+      <p>Une instruction relie plusieurs lieux, et elle peut servir dans les deux sens. Si <code>Y is -49,-130 from X</code> et que <code>Y</code> est connu, alors <code>X</code> est en <code>Y</code>&nbsp;−&nbsp;(−49, −130). De même, si <code>Z</code> est au milieu de <code>X</code> et de <code>W</code>, et que <code>Z</code> et <code>W</code> sont connus, alors <code>X</code>&nbsp;=&nbsp;2&nbsp;×&nbsp;<code>Z</code>&nbsp;−&nbsp;<code>W</code> : la seconde extrémité est le symétrique de la première par rapport au milieu.</p>
+      <p>La propagation s'adapte facilement : on compte, pour chaque instruction, les noms inconnus parmi <em>tous</em> ceux qu'elle cite, y compris le lieu qu'elle décrit, et on l'utilise dès qu'il n'en reste qu'un, pour calculer celui-là. Sur l'entrée utilisée pour écrire cette page, on place ainsi 317 lieux au lieu de 238. Mais toujours pas <code>X</code>.</p>
+
+      <h3>Quand chaque instruction a deux inconnues</h3>
+      <p>Pour comprendre ce qui bloque, prenons un petit exemple construit pour l'occasion :</p>
+<pre><code>P is +1,+1 from A
+Q is +4,-2 from X
+A is at 10,20
+R is between S and T
+P is between X and Q</code></pre>
+      <p><code>A</code> est donné, donc <code>P</code> est en (11, 21). Il reste deux instructions qui parlent de <code>X</code>, et chacune contient deux inconnues : <code>Q</code> et <code>X</code> dans la deuxième, <code>X</code> et <code>Q</code> dans la dernière. La propagation, même dans les deux sens, s'arrête là. Pourtant, en écrivant ces deux instructions comme des égalités entre positions, on obtient :</p>
+      <div class="equation">Q − X = (4, −2)&nbsp;&nbsp;et&nbsp;&nbsp;X + Q = 2 × P = (22, 42)</div>
+      <p>En retranchant la première égalité de la seconde, <code>Q</code> disparaît : 2&nbsp;×&nbsp;<code>X</code>&nbsp;=&nbsp;(18, 44), donc <code>X</code>&nbsp;=&nbsp;(9, 22), puis <code>Q</code>&nbsp;=&nbsp;(13, 20). Aucune des deux instructions ne suffisait seule ; il fallait les combiner. En revanche, <code>R</code>, <code>S</code> et <code>T</code> ne sont liés que par une seule instruction : on ne peut déterminer aucun des trois.</p>
+      <p>C'est la situation de l'entrée. Après la propagation dans les deux sens, il reste 477 instructions dont aucune n'a moins de deux inconnues, et elles forment un seul bloc, qui contient <code>X</code>. Il faut donc une méthode qui combine les instructions entre elles.</p>
+
+      <h3>Des équations linéaires</h3>
+      <p>Chaque instruction s'écrit comme une égalité entre positions, dans laquelle chaque position est multipliée par un nombre, son <strong>coefficient</strong>, et où le membre de droite est une position constante :</p>
+      <table class="codes">
+        <thead><tr><th>Instruction</th><th>Équation</th></tr></thead>
+        <tbody>
+          <tr><td>N is at x,y</td><td>N = (x, y)</td></tr>
+          <tr><td>N is dx,dy from O</td><td>N − O = (dx, dy)</td></tr>
+          <tr><td>N is between A and B</td><td>2·N − A − B = (0, 0)</td></tr>
+        </tbody>
+      </table>
+      <p>Une telle égalité, où les inconnues ne sont que multipliées par des nombres et additionnées, s'appelle une <strong>équation linéaire</strong>, et un ensemble de telles équations un <strong>système linéaire</strong>. Chaque équation porte en réalité sur deux coordonnées, mais les deux coordonnées ont exactement les mêmes coefficients : seul le membre de droite diffère. On peut donc résoudre les deux systèmes d'un coup, en gardant comme membre de droite une paire de nombres.</p>
+<pre><code class="language-python">
+def equation(name, rule):
+    kind = rule[0]
+    if kind == "at":
+        terms, constant = [(name, 1)], (rule[1], rule[2])
+    elif kind == "from":
+        terms, constant = [(name, 1), (rule[3], -1)], (rule[1], rule[2])
+    else:
+        terms, constant = [(name, 2), (rule[1], -1), (rule[2], -1)], (0, 0)
+    left = {}
+    for other, coefficient in terms:
+        left[other] = left.get(other, 0) + Fraction(coefficient)
+    left = {other: c for other, c in left.items() if c}
+    return left, (Fraction(constant[0]), Fraction(constant[1]))
+</code></pre>
+      <p>Le membre de gauche est un dictionnaire qui associe à chaque nom son coefficient. Les coefficients d'un même nom sont additionnés, et un coefficient nul est retiré : <code>A is +1,+0 from A</code> donnerait ainsi une équation sans aucun nom, « 0 = (1, 0) », qui est fausse.</p>
+
+      <h3>L'élimination de Gauss-Jordan</h3>
+      <p>La méthode classique pour résoudre un système linéaire est l'<strong>élimination de Gauss</strong>. Son principe est celui qu'on vient d'appliquer à la main : on retranche à une équation un multiple d'une autre pour faire disparaître une inconnue. Dans la variante dite de <strong>Gauss-Jordan</strong>, on maintient un ensemble d'équations « pivots » qui ont deux propriétés : chacune est associée à un nom, son <strong>pivot</strong>, dont le coefficient vaut 1 ; et aucun pivot n'apparaît dans l'équation d'un autre pivot.</p>
+      <p>On ajoute les équations une à une :</p>
+      <ol>
+        <li>Dans la nouvelle équation, on remplace chaque nom qui est déjà un pivot, en retranchant le bon multiple de son équation. Ce qui reste ne contient plus aucun pivot.</li>
+        <li>S'il ne reste aucun nom, l'équation est soit « 0 = (0, 0) », et elle n'apportait rien de nouveau, soit « 0 = autre chose », et elle contredit les précédentes.</li>
+        <li>Sinon, on choisit l'un des noms restants comme nouveau pivot, et on divise l'équation par son coefficient pour le ramener à 1.</li>
+        <li>Enfin, on retire ce nouveau pivot des équations pivots plus anciennes qui le contiennent, pour préserver la seconde propriété.</li>
+      </ol>
+      <p>La figure&nbsp;3 déroule ces étapes sur le petit exemple.</p>
+
+      <figure class="figure" id="fig-system">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> L'élimination de Gauss-Jordan sur le petit exemple, une instruction à la fois. Le tableau montre les équations pivots ; un pivot est déterminé quand son équation ne contient plus que lui. Le pivot choisi est le premier nom dans l'ordre alphabétique.</figcaption>
+      </figure>
+
+      <p>À la troisième instruction, <code>A</code> est donné : en le remplaçant grâce au pivot de <code>A</code>, on obtient la position de <code>P</code>, puis on retire <code>P</code> de l'équation de <code>A</code>, qui devient elle aussi déterminée. À la dernière, on remplace <code>P</code> puis <code>Q</code>, et il ne reste que <code>X</code> : c'est exactement le calcul fait à la main plus haut. À la fin, le pivot <code>R</code> dépend encore de <code>S</code> et de <code>T</code>, que rien ne fixe : on dit que ce sont des <strong>variables libres</strong>.</p>
+
+      <h3>Le code</h3>
+      <p>Une seule opération sert partout : retrancher d'une équation un multiple d'une autre.</p>
+<pre><code class="language-python">
+def subtract(left, right, factor, pivot_left, pivot_right):
+    left = dict(left)
+    for name, coefficient in pivot_left.items():
+        value = left.get(name, 0) - factor * coefficient
+        if value:
+            left[name] = value
+        else:
+            left.pop(name, None)
+    right = (right[0] - factor * pivot_right[0], right[1] - factor * pivot_right[1])
+    return left, right
+</code></pre>
+      <p>La fonction <code>solve</code> suit les quatre étapes. Le dictionnaire <code>pivots</code> associe à chaque pivot son équation :</p>
+<pre><code class="language-python">
+def solve(instructions):
+    pivots = {}
+    for name, rule in instructions:
+        left, right = equation(name, rule)
+        for other in [other for other in left if other in pivots]:
+            left, right = subtract(left, right, left[other], *pivots[other])
+        if not left:
+            if right != ORIGIN:
+                raise ValueError(f"the instruction for {name} contradicts the others")
+            continue
+        new = min(left)
+        factor = left[new]
+        left = {other: c / factor for other, c in left.items()}
+        right = (right[0] / factor, right[1] / factor)
+        for other, (pivot_left, pivot_right) in pivots.items():
+            if new in pivot_left:
+                pivots[other] = subtract(pivot_left, pivot_right, pivot_left[new], left, right)
+        pivots[new] = (left, right)
+    return {name: right for name, (left, right) in pivots.items() if len(left) == 1}
+</code></pre>
+      <p>Retirer un pivot d'une équation n'y introduit jamais d'autre pivot, puisque l'équation de ce pivot n'en contient aucun : c'est pourquoi une seule passe suffit à l'étape 1. Le choix du nouveau pivot n'a pas d'importance pour le résultat ; <code>min(left)</code> prend le premier nom dans l'ordre alphabétique, ce qui rend le calcul reproductible. Les fractions prennent ici tout leur sens : diviser par un coefficient peut produire des tiers ou des cinquièmes, et les comparaisons à zéro doivent être exactes.</p>
+      <p>À la fin, un lieu est <strong>déterminé</strong> si l'équation de son pivot ne contient que lui : elle se lit alors « nom = position ». Si elle contient d'autres noms, ce sont des variables libres, et la position du pivot change selon la valeur qu'on leur donnerait. Un nom qui n'est le pivot d'aucune équation est lui-même libre.</p>
+<pre><code class="language-python">
+def part2(instructions, target=BURIED):
+    known = solve(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+</code></pre>
+
+      <h3>Sur l'entrée</h3>
+      <p>L'entrée utilisée pour écrire cette page cite 885 noms (603 décrits et 282 jamais décrits) et contient 794 instructions. L'élimination ne rencontre aucune équation redondante ni aucune contradiction : les 794 équations sont <strong>indépendantes</strong>, chacune apporte un pivot. Il reste donc 885&nbsp;−&nbsp;794&nbsp;=&nbsp;91 noms libres, et l'on ne peut pas tout placer. L'élimination détermine pourtant 616 lieux, contre 238 pour la propagation de la partie&nbsp;1 et 317 pour la propagation dans les deux sens. <code>X</code> en fait partie, comme <code>SHOVEL</code>, dont la position est bien celle de la partie&nbsp;1.</p>
+      <p>Les instructions « sans rapport » de l'énoncé n'étaient donc pas inutiles. Les descriptions multiples, qui semblaient des impasses dans la partie&nbsp;1, sont nécessaires ici : si l'on ne garde que la première description de chaque nom, l'élimination ne détermine plus que 221 lieux, et <code>X</code> n'en fait plus partie.</p>
+
+      <h3>La propagation, un cas particulier</h3>
+      <p>La propagation de la partie&nbsp;1 est une élimination dans laquelle on ne traiterait une équation qu'une fois tous ses noms connus sauf un. Dans ce cas, l'étape 1 la réduit à « nom = position », et l'étape 4 est inutile. On garde la propagation pour la partie&nbsp;1 : elle est plus simple à suivre et son coût est linéaire. L'élimination, plus générale, sert pour la partie&nbsp;2, et les tests vérifient qu'elle place au moins tous les lieux que place la propagation, aux mêmes positions.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties.</p>
+      <div class="code-file">days/day07/solution.py</div>
+<!-- code:days/day07/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 7: Lava Flows."""
+
+import re
+import sys
+from collections import deque
+from fractions import Fraction
+from pathlib import Path
+
+TARGET = "SHOVEL"  # part 1
+BURIED = "X"  # part 2: the barrel is under the X
+ORIGIN = (Fraction(0), Fraction(0))
+
+# The three kinds of instructions. A name is one or more capital letters.
+AT = re.compile(r"([A-Z]+) is at (-?\d+),(-?\d+)")
+FROM = re.compile(r"([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)")
+BETWEEN = re.compile(r"([A-Z]+) is between ([A-Z]+) and ([A-Z]+)")
+
+
+def parse(text):
+    """Read the instructions as a list of (name, rule) pairs, in input order.
+
+    A rule is a tuple whose first item tells its kind:
+      ("at", x, y), ("from", dx, dy, other) or ("between", first, second).
+    A name may be described by several instructions: they are all kept.
+    """
+    instructions = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if m := AT.fullmatch(line):
+            instructions.append((m[1], ("at", int(m[2]), int(m[3]))))
+        elif m := FROM.fullmatch(line):
+            instructions.append((m[1], ("from", int(m[2]), int(m[3]), m[4])))
+        elif m := BETWEEN.fullmatch(line):
+            instructions.append((m[1], ("between", m[2], m[3])))
+        else:
+            raise ValueError(f"malformed line {line!r}")
+    return instructions
+
+
+def needs(rule):
+    """The names whose positions must be known before this rule can be applied."""
+    kind = rule[0]
+    if kind == "from":
+        return {rule[3]}
+    if kind == "between":
+        return {rule[1], rule[2]}
+    return set()
+
+
+def apply(rule, known):
+    """Position given by a rule, once the positions it needs are known.
+
+    Positions are fractions, so that a halfway point is exact even when the
+    two ends are an odd distance apart.
+    """
+    kind = rule[0]
+    if kind == "at":
+        return Fraction(rule[1]), Fraction(rule[2])
+    if kind == "from":
+        x, y = known[rule[3]]
+        return x + rule[1], y + rule[2]
+    (x1, y1), (x2, y2) = known[rule[1]], known[rule[2]]
+    return (x1 + x2) / 2, (y1 + y2) / 2
+
+
+def locate(instructions):
+    """Position of every location that the instructions can place.
+
+    The positions spread out from the locations given directly ("is at"):
+    each time a location becomes known, the instructions that were waiting
+    for it lose one missing name, and those that miss nothing more are
+    applied. An instruction that needs a name never described, or that is
+    caught in a cycle, simply never becomes ready.
+
+    When a location is placed by several instructions, they must agree.
+    """
+    users = {}  # name -&gt; indices of the instructions that need it
+    missing = []  # number of needed names not known yet, per instruction
+    ready = deque()
+    for index, (name, rule) in enumerate(instructions):
+        needed = needs(rule)
+        missing.append(len(needed))
+        for other in needed:
+            users.setdefault(other, []).append(index)
+        if not needed:
+            ready.append(index)
+
+    known = {}
+    while ready:
+        name, rule = instructions[ready.popleft()]
+        position = apply(rule, known)
+        if name in known:
+            if known[name] != position:
+                raise ValueError(f"{name} is placed at two different positions")
+            continue
+        known[name] = position
+        for index in users.get(name, []):
+            missing[index] -= 1
+            if missing[index] == 0:
+                ready.append(index)
+    return known
+
+
+def show(position):
+    """Write a position as "x,y" (a fraction such as 7/2 if it is not whole)."""
+    return ",".join(str(value) for value in position)
+
+
+def equation(name, rule):
+    """Write an instruction as a linear equation between positions.
+
+    The left side maps names to coefficients, the right side is a constant
+    position:   at:      name = (x, y)
+                from:    name - other = (dx, dy)
+                between: 2 * name - first - second = (0, 0)
+    Coefficients of a name that appears twice are added up, and dropped if
+    they cancel out.
+    """
+    kind = rule[0]
+    if kind == "at":
+        terms, constant = [(name, 1)], (rule[1], rule[2])
+    elif kind == "from":
+        terms, constant = [(name, 1), (rule[3], -1)], (rule[1], rule[2])
+    else:
+        terms, constant = [(name, 2), (rule[1], -1), (rule[2], -1)], (0, 0)
+    left = {}
+    for other, coefficient in terms:
+        left[other] = left.get(other, 0) + Fraction(coefficient)
+    left = {other: c for other, c in left.items() if c}
+    return left, (Fraction(constant[0]), Fraction(constant[1]))
+
+
+def subtract(left, right, factor, pivot_left, pivot_right):
+    """The equation (left = right) minus `factor` times (pivot_left = pivot_right)."""
+    left = dict(left)
+    for name, coefficient in pivot_left.items():
+        value = left.get(name, 0) - factor * coefficient
+        if value:
+            left[name] = value
+        else:
+            left.pop(name, None)
+    right = (right[0] - factor * pivot_right[0], right[1] - factor * pivot_right[1])
+    return left, right
+
+
+def solve(instructions):
+    """Position of every location that the instructions determine, by
+    Gauss-Jordan elimination on all the equations at once.
+
+    `pivots` maps a name to an equation in which that name has coefficient 1
+    and no other pivot name appears. Each new equation is first rid of the
+    pivot names it contains; what is left either reduces to 0 = 0 (it adds
+    nothing), to 0 = something else (a contradiction), or gives a new pivot,
+    which is then removed from the earlier pivot equations. At the end, a
+    pivot whose equation holds no other name is determined; the others depend
+    on names that the instructions leave free.
+    """
+    pivots = {}
+    for name, rule in instructions:
+        left, right = equation(name, rule)
+        for other in [other for other in left if other in pivots]:
+            left, right = subtract(left, right, left[other], *pivots[other])
+        if not left:
+            if right != ORIGIN:
+                raise ValueError(f"the instruction for {name} contradicts the others")
+            continue
+        new = min(left)  # any name of the equation would do; min() is reproducible
+        factor = left[new]
+        left = {other: c / factor for other, c in left.items()}
+        right = (right[0] / factor, right[1] / factor)
+        for other, (pivot_left, pivot_right) in pivots.items():
+            if new in pivot_left:
+                pivots[other] = subtract(pivot_left, pivot_right, pivot_left[new], left, right)
+        pivots[new] = (left, right)
+    return {name: right for name, (left, right) in pivots.items() if len(left) == 1}
+
+
+def part1(instructions, target=TARGET):
+    known = locate(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+
+
+def part2(instructions, target=BURIED):
+    known = solve(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day07.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    instructions = parse(path.read_text())
+    print("Part 1:", part1(instructions))
+    print("Part 2:", part2(instructions))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day07.txt</code> :</p>
+<pre><code>python3 days/day07/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>Notons <var>n</var> le nombre d'instructions.</p>
+      <ul>
+        <li>La lecture traite chaque ligne une fois.</li>
+        <li>La préparation de <code>locate</code> parcourt chaque instruction une fois et ajoute au plus deux entrées dans <code>users</code>.</li>
+        <li>Chaque instruction entre au plus une fois dans la file : son compte ne tombe à 0 qu'une seule fois. Elle est donc appliquée au plus une fois.</li>
+        <li>Quand un lieu est placé, on parcourt la liste de ses utilisateurs. Un lieu n'est placé qu'une fois, et chaque instruction figure dans au plus deux listes : au total, au plus 2<var>n</var> décréments.</li>
+      </ul>
+      <p>Le nombre total d'opérations est donc proportionnel à <var>n</var> : on dit que le coût est <strong>linéaire</strong>, noté O(<var>n</var>). Cela suppose que l'accès à un dictionnaire prend un temps constant, ce qui est le cas en moyenne pour les <strong>tables de hachage</strong> sur lesquelles reposent les dictionnaires de Python. La mémoire est elle aussi proportionnelle à <var>n</var> : les instructions, les comptes, les listes d'utilisateurs et les positions.</p>
+      <p>Les fractions ont un coût propre : une suite de <var>k</var> milieux peut produire un dénominateur 2<sup><var>k</var></sup>, et les calculs sur de grands entiers sont plus lents. Sur l'entrée utilisée pour écrire cette page, presque toutes les positions sont entières, et la solution répond en quelques centièmes de seconde.</p>
+      <p>Par comparaison, la version récursive ne fait que les calculs dont la pelle a besoin (155 lieux au lieu de 238 ici), mais elle doit traiter les descriptions multiples par retour sur trace, et sa profondeur de récursion est celle de la plus longue chaîne de dépendances. Python limite par défaut cette profondeur à 1&nbsp;000 appels : une chaîne plus longue provoquerait une erreur <code>RecursionError</code>, ce que la propagation, qui n'est pas récursive, évite.</p>
+      <p>L'élimination de la partie&nbsp;2 coûte davantage. Avec <var>n</var> équations, chaque nouvelle équation peut devoir être combinée avec tous les pivots déjà présents, puis chaque pivot avec la nouvelle équation, et les équations peuvent s'allonger au fil des combinaisons. Dans le pire des cas, le coût croît comme <var>n</var><sup>3</sup>. Sur l'entrée utilisée pour écrire cette page, les équations restent courtes : l'élimination fait 2&nbsp;026 soustractions d'équations en tout, et les deux parties répondent ensemble en quelques centièmes de seconde.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Un nom jamais décrit</h3>
+      <p>Les instructions qui en dépendent ne deviennent jamais prêtes. Elles ne provoquent aucune erreur ; seuls les lieux qu'elles auraient placés restent inconnus. Si la pelle en fait partie, <code>part1</code> le signale par une <code>ValueError</code>.</p>
+      <h3>Un cycle</h3>
+      <p>Si <code>A</code> est défini à partir de <code>B</code> et <code>B</code> à partir de <code>A</code>, sans autre description, aucun des deux ne devient prêt : les comptes restent à 1. La propagation s'arrête normalement, sans boucler. La version récursive, elle, s'appellerait indéfiniment, jusqu'à l'erreur de profondeur. L'entrée utilisée pour écrire cette page ne contient aucun cycle, mais le code ne le suppose pas.</p>
+      <h3>Plusieurs descriptions d'un même lieu</h3>
+      <p>La première description applicable place le lieu. Si une autre devient applicable ensuite, sa position est comparée à la première : une différence lève une <code>ValueError</code>, car l'énoncé n'aurait alors plus de réponse unique. Grâce aux fractions, la comparaison est exacte.</p>
+      <h3>Un milieu qui n'est pas entier</h3>
+      <p>La position reste exacte, et <code>show</code> l'écrit sous forme de fraction, par exemple <code>3/2,2</code>. L'énoncé ne dit pas comment écrire une telle réponse ; si la pelle tombait sur une demi-unité, ce serait le signe qu'il faut relire l'énoncé, plutôt que d'arrondir sans le dire.</p>
+      <h3>Une contradiction dans le système</h3>
+      <p>Si une équation se réduit à « 0 = (a, b) » avec (a, b) différent de (0, 0), les instructions se contredisent, et <code>solve</code> lève une <code>ValueError</code>. Une équation redondante, qui se réduit à « 0 = (0, 0) », est simplement ignorée.</p>
+      <h3>X n'est pas déterminé</h3>
+      <p>Si <code>X</code> dépend encore d'une variable libre à la fin de l'élimination, il n'y a pas de réponse unique, et <code>part2</code> le signale par une <code>ValueError</code> plutôt que de choisir une valeur arbitraire pour les noms libres.</p>
+      <h3>L'ordre des lignes</h3>
+      <p>Il n'a aucune influence sur le résultat : une règle est appliquée quand les lieux dont elle dépend sont connus, quelle que soit sa place dans le fichier. Les tests le vérifient en mélangeant les lignes de l'exemple.</p>
+      <h3>Une ligne mal formée</h3>
+      <p>Une ligne qui ne correspond à aucune des trois formes, comme <code>A is near B</code> ou un nom en minuscules, provoque une <code>ValueError</code> qui la cite. Les lignes vides sont ignorées.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici vos propres instructions. Le calcul est effectué dans votre navigateur, avec les mêmes algorithmes traduits en JavaScript ; aucune donnée n'est envoyée. En plus de la position de la pelle et de celle de <code>X</code>, l'outil indique combien de noms sont décrits plusieurs fois ou jamais, et dessine tous les lieux placés en distinguant ceux dont la pelle dépend.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Positions de la pelle et de X, et plan des lieux placés par la propagation. Pour la partie&nbsp;1, les positions sont calculées avec des nombres à virgule flottante, exacts pour les demi-unités, quarts, etc. tant que les chaînes de milieux restent courtes ; l'élimination de la partie&nbsp;2 utilise des fractions exactes.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Les instructions utiles.</strong> Écrivez une fonction qui renvoie l'ensemble des lieux dont la pelle dépend, comme le fait la figure&nbsp;4. Quelle information faut-il conserver pendant la propagation pour pouvoir remonter de la pelle vers ces lieux&nbsp;?</li>
+        <li><strong>Le retour sur trace.</strong> Modifiez la version récursive pour qu'elle accepte plusieurs descriptions par nom : elle essaie chaque description à son tour et renvoie <code>None</code> si aucune n'aboutit. Comment éviter d'explorer deux fois la même impasse&nbsp;?</li>
+        <li><strong>Détecter les cycles.</strong> Dans la version récursive, un cycle provoque une récursion infinie. Ajoutez un ensemble des noms « en cours de calcul » pour le détecter et lever une erreur explicite.</li>
+        <li><strong>Les vagues.</strong> Groupez les lieux par « vague » : la vague 0 contient les lieux donnés directement, et un lieu appartient à la vague <var>k</var>&nbsp;+&nbsp;1 si la plus tardive des vagues dont il dépend est <var>k</var>. Combien de vagues faut-il pour atteindre la pelle sur votre entrée&nbsp;? Quel lien avec la plus longue chaîne de dépendances&nbsp;?</li>
+        <li><strong>La propagation dans les deux sens.</strong> Écrivez la version de la propagation qui utilise une instruction dès qu'il ne lui reste qu'un nom inconnu, quel qu'il soit. Vérifiez qu'elle place 317 lieux sur l'entrée de cette page, ou comptez combien elle en place sur la vôtre.</li>
+        <li><strong>Les équations utiles.</strong> Parmi les 794 instructions, lesquelles servent réellement à déterminer <code>X</code>&nbsp;? Indice : conservez, pour chaque équation pivot, l'ensemble des instructions dont elle est une combinaison.</li>
+        <li><strong>Les noms libres.</strong> Donnez la valeur (0, 0) à chaque nom libre et déduisez-en une position pour tous les noms. Vérifiez qu'elle satisfait toutes les instructions. Les positions des lieux déterminés dépendent-elles de ce choix&nbsp;?</li>
+        <li><strong>Sans fractions.</strong> Multipliez toutes les coordonnées par une puissance de 2 bien choisie pour ne manipuler que des entiers. Quelle puissance suffit, et comment la déterminer à partir des instructions&nbsp;?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day07.js"></script>
+</body>
+</html>

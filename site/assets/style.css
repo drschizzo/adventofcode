@@ -785,3 +785,33 @@ svg.lights.tiny .light text { font-size: 13px; }
 .try-row .t-wanted { width: 5rem; }
 .out .err { color: var(--hl); font-size: .9rem; }
 @media (max-width: 34rem) { .orients { grid-template-columns: repeat(2, 1fr); } }
+
+/* --- Jour 7 : lieux placés sur un plan ------------------------------------ */
+svg.plan { display: block; width: 100%; height: auto; margin: 0 auto; font-family: var(--font-mono); }
+svg.plan .frame { fill: var(--surface-2); }
+svg.plan .tick { fill: var(--ink-faint); font-size: 10px; }
+svg.plan .edge { stroke: var(--ink-faint); stroke-width: 1.5; fill: none; }
+svg.plan .edge.between { stroke-dasharray: 4 3; }
+svg.plan .edge.key { stroke: var(--hl); stroke-width: 2.2; }
+svg.plan .head { fill: var(--ink-faint); }
+svg.plan .head.key { fill: var(--hl); }
+svg.plan .pt circle { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+svg.plan .pt text { fill: var(--ink); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--surface-2); stroke-width: 3px; }
+svg.plan .pt.target circle { fill: var(--gold); }
+svg.plan .pt.key circle { fill: var(--hl); }
+svg.plan .pt.dim circle { fill: var(--ink-faint); opacity: .45; }
+svg.plan .pt.need circle { fill: var(--surface); stroke: var(--hl); stroke-width: 2; stroke-dasharray: 3 2; }
+.legend .sw.pt { background: var(--accent); border-radius: 50%; }
+.legend .sw.target { background: var(--gold); border-radius: 50%; }
+.legend .sw.key { background: var(--hl); border-radius: 50%; }
+.legend .sw.dim { background: var(--ink-faint); opacity: .45; border-radius: 50%; }
+.legend .sw.from { background: none; border-top: 2px solid var(--ink-faint); border-radius: 0; height: 0; vertical-align: 3px; }
+.legend .sw.between { background: none; border-top: 2px dashed var(--ink-faint); border-radius: 0; height: 0; vertical-align: 3px; }
+table.codes tr.ready td { background: var(--accent-soft); }
+table.codes tr.now td { background: var(--hl-soft); }
+table.codes tr.done td { color: var(--ink-faint); }
+table.codes tr.never td { color: var(--ink-faint); text-decoration: line-through; }
+table.codes td.state { font-family: var(--font-ui); font-size: .78rem; }
+.stack { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-top: .5rem; font-family: var(--font-ui); font-size: .82rem; color: var(--ink-soft); }
+.stack .chip { min-width: 0; }
+.figure .scroll { overflow-x: auto; }

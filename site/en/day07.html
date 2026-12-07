@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 7 · Lava Flows — Advent of Code 2026</title>
+  <meta name="description" content="Finding the position of a shovel from instructions that depend on one another: a step-by-step explanation of the day 7 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="7">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 7 · December 7, 2026</p>
+    <h1>Lava Flows</h1>
+    <p class="lead">A list of instructions places locations on a map: some by their coordinates, others by an offset from another location, others again halfway between two locations. From them we must work out where the shovel is. We first follow the reasoning of the puzzle statement, which starts from the shovel and works back towards what must be known. The real input then holds two surprises: locations described more than once, and names that are never described at all. So we reverse the direction of the computation: we start from the known locations and spread their positions until nothing more can be deduced. In the second part we must find a location that no instruction describes: we then read each instruction as an equation and solve all the equations together, by Gaussian elimination.</p>
+    <ul class="tags"><li>regular expressions</li><li>dependencies</li><li>recursion</li><li>graph</li><li>topological sort</li><li>fractions</li><li>linear systems</li><li>Gaussian elimination</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="statement">The puzzle in brief</h2>
+      <p>Each line of the input places a location, named by a sequence of capital letters, in one of three ways:</p>
+      <ul>
+        <li><code>X is at 123,456</code>: <var>X</var> is at coordinates (123, 456);</li>
+        <li><code>Y is -2,+8 from X</code>: <var>Y</var> is reached by starting at <var>X</var> and moving by −2 along the first coordinate and +8 along the second;</li>
+        <li><code>Z is between X and Y</code>: <var>Z</var> is exactly halfway between <var>X</var> and <var>Y</var>.</li>
+      </ul>
+      <p>We must find the coordinates of the location named <code>SHOVEL</code>. The statement warns that the list contains many instructions that have nothing to do with it.</p>
+
+      <h2 id="example">Working through the example</h2>
+      <p>The example in the statement has eight lines:</p>
+<pre><code>A is at 10606,13707
+B is +17,-161 from A
+C is -91,+60 from D
+E is at 10379,13888
+G is +0,-0 from H
+SHOVEL is between F and C
+F is at 9960,13817
+D is between E and B</code></pre>
+      <p>The order of the lines has nothing to do with the order in which they can be used. <code>C</code> is defined from <code>D</code>, which is only described on the last line; <code>SHOVEL</code> comes before <code>F</code>, which it needs. So we cannot read the lines from top to bottom and compute as we go.</p>
+      <p>The statement works backwards. <code>SHOVEL</code> is halfway between <code>F</code> and <code>C</code>; <code>F</code> is known, <code>C</code> is not. <code>C</code> depends on <code>D</code>, which depends on <code>E</code> (known) and on <code>B</code>, which depends on <code>A</code> (known). We can then compute <code>B</code>, then <code>D</code>, then <code>C</code>, and finally <code>SHOVEL</code>. Figure&nbsp;1 replays this reasoning.</p>
+
+      <figure class="figure" id="fig-backward">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The statement's reasoning on the example. The “Waiting” line shows the locations whose position is being sought, from the first one asked for (on the left) to the most recent one (in red). On the map, an arrow leads from a location to the one obtained from it by an offset, and a dotted line joins the two locations that a third one lies halfway between. Coordinates grow to the right and downwards.</figcaption>
+      </figure>
+
+      <p>Two remarks. First, <code>G</code> never comes into play: it is defined from <code>H</code>, which is not described anywhere. It is one of the “unrelated” instructions the statement mentions, and it could not be computed anyway. Second, each instruction amounts to a very simple computation; the whole difficulty lies in the <em>order</em> of the computations.</p>
+      <p>In the example, the shovel is at (10185, 13797).</p>
+
+      <h2 id="reading" data-toc="Reading the instructions">Reading the instructions</h2>
+      <p>To recognise the three kinds of line, we use three <strong>regular expressions</strong>, patterns that describe a family of strings. <code>[A-Z]+</code> stands for one or more capital letters, <code>-?\d+</code> for an integer with an optional minus sign, <code>[+-]\d+</code> for an integer that always has a sign; each pair of parentheses captures one part of the line:</p>
+<pre><code class="language-python">
+AT = re.compile(r"([A-Z]+) is at (-?\d+),(-?\d+)")
+FROM = re.compile(r"([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)")
+BETWEEN = re.compile(r"([A-Z]+) is between ([A-Z]+) and ([A-Z]+)")
+</code></pre>
+      <p>The <code>fullmatch</code> method requires the pattern to cover the whole line, so a line that matches none of the three forms is reported as an error instead of being skipped. Each line becomes a <strong>rule</strong>, a tuple whose first item gives its kind: <code>("at", x, y)</code>, <code>("from", dx, dy, other)</code> or <code>("between", first, second)</code>. Python has no trouble reading <code>int("+17")</code> as 17 and <code>int("-0")</code> as 0.</p>
+      <p>Two small functions then describe what each rule requires and what it produces. <code>needs</code> returns the set of names whose positions must be known before the rule can be applied; <code>apply</code> computes the position once they are, <code>known</code> being a dictionary that maps each name already placed to its position:</p>
+<pre><code class="language-python">
+def needs(rule):
+    kind = rule[0]
+    if kind == "from":
+        return {rule[3]}
+    if kind == "between":
+        return {rule[1], rule[2]}
+    return set()
+
+
+def apply(rule, known):
+    kind = rule[0]
+    if kind == "at":
+        return Fraction(rule[1]), Fraction(rule[2])
+    if kind == "from":
+        x, y = known[rule[3]]
+        return x + rule[1], y + rule[2]
+    (x1, y1), (x2, y2) = known[rule[1]], known[rule[2]]
+    return (x1 + x2) / 2, (y1 + y2) / 2
+</code></pre>
+
+      <div class="note">
+        <span class="label">Why fractions</span>
+        <p>The point halfway between two points does not always have whole coordinates: between 0 and 3 it is at 1.5. The statement does not rule this out. In Python, <code>(0 + 3) / 2</code> gives the floating-point number <code>1.5</code>, which happens to be exact, but whether floating-point numbers are exact depends on their size and on how many divisions follow one another. The <code>fractions</code> module provides the <code>Fraction</code> type, which represents a rational number by an integer numerator and denominator: <code>Fraction(3) / 2</code> is exactly 3/2, whatever computations come next. Positions are therefore fractions; a whole fraction prints as an integer (<code>str(Fraction(10185))</code> is <code>"10185"</code>).</p>
+      </div>
+
+      <h2 id="backwards" data-toc="Working back from the shovel">First idea: working back from the shovel</h2>
+      <p>The statement's reasoning translates directly into code. To find the position of a location, look at its rule; for each name the rule needs, first find the position of that name in the same way; then apply the rule. A function that calls itself like this is called <strong>recursive</strong>. If the rules are stored in a dictionary <code>instructions</code> that maps each name to its rule:</p>
+<pre><code class="language-python">
+def position(name, instructions, known):
+    if name not in known:
+        rule = instructions[name]
+        for other in needs(rule):
+            position(other, instructions, known)
+        known[name] = apply(rule, known)
+    return known[name]
+</code></pre>
+      <p>The call <code>position("SHOVEL", instructions, {})</code> does exactly what Figure&nbsp;1 shows. The figure's “Waiting” line matches the calls in progress: <code>position("SHOVEL")</code> waits for <code>position("C")</code>, which waits for <code>position("D")</code>, and so on. The dictionary <code>known</code> acts as a <strong>memory</strong>: a location already placed is not computed again, even if it is asked for several times.</p>
+      <p>This method has one strength: it only looks at the instructions the shovel depends on. <code>G</code> is never examined, so the absence of <code>H</code> does no harm.</p>
+
+      <h2 id="real-input" data-toc="What the example did not show">What the example did not show</h2>
+      <p>Storing the rules in a dictionary requires each name to be described only once. That holds in the example, but not in the input used to write this page. Here is what it contains:</p>
+      <table class="codes">
+        <thead><tr><th>In the input</th><th style="text-align:right">Count</th></tr></thead>
+        <tbody>
+          <tr><td>“is at” lines</td><td class="n">118</td></tr>
+          <tr><td>“from” lines</td><td class="n">348</td></tr>
+          <tr><td>“between” lines</td><td class="n">328</td></tr>
+          <tr><td>names described</td><td class="n">603</td></tr>
+          <tr><td>names described twice</td><td class="n">175</td></tr>
+          <tr><td>names described three times</td><td class="n">8</td></tr>
+          <tr><td>names mentioned but never described</td><td class="n">282</td></tr>
+        </tbody>
+      </table>
+      <p>A name described several times has several rules, and nothing says which one to use. Looking at them closely, for every location that can actually be placed, exactly one of its descriptions works out: the others depend, directly or not, on a name that is never described. Like <code>G</code> in the example, they are dead ends.</p>
+      <p>The recursive version could cope with this: when there are several rules, try the first, and if it leads to a name that cannot be found, step back and try the next one. This technique is called <strong>backtracking</strong>. It works, but it makes the function more complicated, and the same dead end may be explored several times along different paths unless failures are remembered as well.</p>
+      <p>One point deserves to be stated plainly: in the input used to write this page, none of the 155 locations the shovel depends on is described more than once. The recursive version, started from <code>SHOVEL</code>, would therefore have given the right answer, provided it did not fail while reading because of other locations' duplicates. But nothing in the statement guarantees this. So we look for a method that never has to choose.</p>
+
+      <h2 id="spreading" data-toc="Starting from what is known">Second idea: starting from what is known</h2>
+      <p>Let us reverse the direction of the reasoning. Instead of starting from what we are looking for, we start from what we know. The locations described by “is at” are known from the outset. Once <code>A</code> is known, the rule for <code>B</code> (“+17,−161 from A”) is no longer waiting for anything: it can be applied. Once <code>E</code> and <code>B</code> are known, so can the rule for <code>D</code>, and so on. We keep applying every rule whose required names are known, until no rule can be applied any more.</p>
+      <p>This method never has to choose between two descriptions of the same location. The first one that becomes applicable places the location; a description that depends on a name that is never described never becomes applicable, and it is simply left aside. If two descriptions do become applicable, we can check that they give the same position.</p>
+
+      <h3>Counting what is missing</h3>
+      <p>How do we tell, efficiently, that a rule has become applicable? We could go through every rule after each location is placed, to see which ones now are. With <var>n</var> rules, that could mean up to <var>n</var> passes over <var>n</var> rules. We can do better by keeping, for each rule, the <strong>number of names it is still missing</strong>. At the start this number is 0 for an “at” rule, 1 for a “from” rule and 2 for a “between” rule. When a location is placed, only the rules that mention it lose a missing name; we find them through a dictionary <code>users</code> that maps each name to the list of rules that need it. A rule whose count drops to 0 joins the queue of ready rules.</p>
+      <p>Figure&nbsp;2 runs this procedure on the example.</p>
+
+      <figure class="figure" id="fig-forward">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Spreading the positions in the example. For each instruction, the number of names whose position is still missing. Ready instructions (in green) are applied in the order in which they became ready; each one places a location and lowers the count of the instructions that mention it.</figcaption>
+      </figure>
+
+      <p>The three locations given directly, <code>A</code>, <code>E</code> and <code>F</code>, are placed first. <code>A</code> unblocks <code>B</code>; <code>E</code> and <code>F</code> only bring the counts of <code>D</code> and <code>SHOVEL</code> down from 2 to 1. <code>B</code> then unblocks <code>D</code>, which unblocks <code>C</code>, which finally unblocks <code>SHOVEL</code>. The instruction for <code>G</code> keeps one missing name to the end: <code>H</code> is never placed, since it is never described.</p>
+      <p>The locations are placed in an order where each one comes after everything it depends on. Such an order is called a <strong>topological order</strong>, and the method that builds it by counting the remaining dependencies is known as <strong>Kahn's algorithm</strong>. It is the usual way to order tasks that depend on one another, such as the steps of building a program.</p>
+
+      <h3>The code</h3>
+      <p>The instructions are kept in a list of (name, rule) pairs, with no requirement that a name be unique. The function <code>locate</code> follows the description step by step:</p>
+<pre><code class="language-python">
+def locate(instructions):
+    users = {}
+    missing = []
+    ready = deque()
+    for index, (name, rule) in enumerate(instructions):
+        needed = needs(rule)
+        missing.append(len(needed))
+        for other in needed:
+            users.setdefault(other, []).append(index)
+        if not needed:
+            ready.append(index)
+
+    known = {}
+    while ready:
+        name, rule = instructions[ready.popleft()]
+        position = apply(rule, known)
+        if name in known:
+            if known[name] != position:
+                raise ValueError(f"{name} is placed at two different positions")
+            continue
+        known[name] = position
+        for index in users.get(name, []):
+            missing[index] -= 1
+            if missing[index] == 0:
+                ready.append(index)
+    return known
+</code></pre>
+      <p>An instruction is identified by its position <code>index</code> in the list. The first loop fills <code>users</code> and <code>missing</code>, and puts the rules that need nothing into the queue <code>ready</code>. The queue is a <code>deque</code> (from the <code>collections</code> module), a list that can be emptied from the front in constant time with <code>popleft</code>. The second loop applies a ready rule; if its location has already been placed by another description, it only checks that the two positions agree. Otherwise it places the location and decrements the count of every rule that mentions it.</p>
+      <p>A rule “between X and X”, which would ask for the point halfway between a location and itself, causes no trouble: <code>needs</code> returns a set, which holds <code>X</code> only once; the count of that rule starts at 1, and its position is that of <code>X</code>.</p>
+      <p>The answer is found by looking for the shovel among the placed locations:</p>
+<pre><code class="language-python">
+def part1(instructions, target=TARGET):
+    known = locate(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+</code></pre>
+      <p>The function <code>show</code> writes the position in the <code>x,y</code> form that the Advent of Code site expects.</p>
+
+      <h3>What the spreading computes besides</h3>
+      <p>Spreading places every location that can be placed, not only those the shovel depends on. In the input used to write this page, it places 238 of the 603; the shovel depends on only 155 of them, and the longest chain of dependencies, from the shovel down to a location given directly, has 17 locations. The other computations are useless for the answer, but they are few and each one is very quick. In return, we never have to choose between descriptions, and the function is not recursive. Only one of the 238 placed locations falls on a half unit; it is not one of those the shovel depends on.</p>
+
+      <h2 id="part-2" data-toc="Part 2">Part 2: under the X</h2>
+      <p>The shovel has been found, but nobody knows where the barrel was buried. The Elf only remembers that it is “under a giant X”. We need the coordinates of <code>X</code>.</p>
+      <p>In the input used to write this page, <code>X</code> is indeed the name of a location, but no instruction describes it: it appears on a single line, of the form “… is −49,−130 from X”. It is one of the 282 names that are mentioned and never described. The spreading of part&nbsp;1 cannot place it, since it only computes a location from that location's own description.</p>
+
+      <h3>Reading instructions both ways</h3>
+      <p>An instruction links several locations, and it can be used in either direction. If <code>Y is -49,-130 from X</code> and <code>Y</code> is known, then <code>X</code> is at <code>Y</code>&nbsp;−&nbsp;(−49, −130). Likewise, if <code>Z</code> is halfway between <code>X</code> and <code>W</code>, and <code>Z</code> and <code>W</code> are known, then <code>X</code>&nbsp;=&nbsp;2&nbsp;×&nbsp;<code>Z</code>&nbsp;−&nbsp;<code>W</code>: the second end is the mirror image of the first one through the middle.</p>
+      <p>The spreading is easily adapted: for each instruction, count the unknown names among <em>all</em> the names it mentions, including the location it describes, and use it as soon as only one is left, to compute that one. In the input used to write this page, this places 317 locations instead of 238. Still not <code>X</code>, though.</p>
+
+      <h3>When every instruction has two unknowns</h3>
+      <p>To see what gets in the way, take a small example made up for the purpose:</p>
+<pre><code>P is +1,+1 from A
+Q is +4,-2 from X
+A is at 10,20
+R is between S and T
+P is between X and Q</code></pre>
+      <p><code>A</code> is given, so <code>P</code> is at (11, 21). Two instructions about <code>X</code> remain, and each has two unknowns: <code>Q</code> and <code>X</code> in the second line, <code>X</code> and <code>Q</code> in the last. The spreading, even both ways, stops here. Yet if we write those two instructions as equalities between positions, we get:</p>
+      <div class="equation">Q − X = (4, −2)&nbsp;&nbsp;and&nbsp;&nbsp;X + Q = 2 × P = (22, 42)</div>
+      <p>Subtracting the first equality from the second makes <code>Q</code> disappear: 2&nbsp;×&nbsp;<code>X</code>&nbsp;=&nbsp;(18, 44), so <code>X</code>&nbsp;=&nbsp;(9, 22), and then <code>Q</code>&nbsp;=&nbsp;(13, 20). Neither instruction was enough on its own; they had to be combined. On the other hand, <code>R</code>, <code>S</code> and <code>T</code> are linked by a single instruction, so none of the three can be determined.</p>
+      <p>This is what happens in the input. After spreading both ways, 477 instructions are left, none with fewer than two unknowns, and they form a single block that contains <code>X</code>. We need a method that combines instructions with one another.</p>
+
+      <h3>Linear equations</h3>
+      <p>Each instruction can be written as an equality between positions, in which each position is multiplied by a number, its <strong>coefficient</strong>, and the right-hand side is a constant position:</p>
+      <table class="codes">
+        <thead><tr><th>Instruction</th><th>Equation</th></tr></thead>
+        <tbody>
+          <tr><td>N is at x,y</td><td>N = (x, y)</td></tr>
+          <tr><td>N is dx,dy from O</td><td>N − O = (dx, dy)</td></tr>
+          <tr><td>N is between A and B</td><td>2·N − A − B = (0, 0)</td></tr>
+        </tbody>
+      </table>
+      <p>An equality of this kind, where the unknowns are only multiplied by numbers and added up, is called a <strong>linear equation</strong>, and a set of them a <strong>linear system</strong>. Each equation really concerns two coordinates, but both coordinates have exactly the same coefficients; only the right-hand side differs. So both systems can be solved at once, keeping a pair of numbers as the right-hand side.</p>
+<pre><code class="language-python">
+def equation(name, rule):
+    kind = rule[0]
+    if kind == "at":
+        terms, constant = [(name, 1)], (rule[1], rule[2])
+    elif kind == "from":
+        terms, constant = [(name, 1), (rule[3], -1)], (rule[1], rule[2])
+    else:
+        terms, constant = [(name, 2), (rule[1], -1), (rule[2], -1)], (0, 0)
+    left = {}
+    for other, coefficient in terms:
+        left[other] = left.get(other, 0) + Fraction(coefficient)
+    left = {other: c for other, c in left.items() if c}
+    return left, (Fraction(constant[0]), Fraction(constant[1]))
+</code></pre>
+      <p>The left-hand side is a dictionary mapping each name to its coefficient. Coefficients of the same name are added up, and a zero coefficient is removed: <code>A is +1,+0 from A</code> would thus give an equation with no name at all, “0 = (1, 0)”, which is false.</p>
+
+      <h3>Gauss-Jordan elimination</h3>
+      <p>The standard way to solve a linear system is <strong>Gaussian elimination</strong>. Its principle is the one we just applied by hand: subtract a multiple of one equation from another to make an unknown disappear. In the variant called <strong>Gauss-Jordan</strong>, we maintain a set of “pivot” equations with two properties: each one is attached to a name, its <strong>pivot</strong>, whose coefficient is 1; and no pivot appears in the equation of another pivot.</p>
+      <p>Equations are added one at a time:</p>
+      <ol>
+        <li>In the new equation, replace every name that is already a pivot, by subtracting the right multiple of its equation. What is left contains no pivot.</li>
+        <li>If no name is left, the equation is either “0 = (0, 0)”, and it added nothing new, or “0 = something else”, and it contradicts the earlier ones.</li>
+        <li>Otherwise, pick one of the remaining names as a new pivot, and divide the equation by its coefficient to bring it to 1.</li>
+        <li>Finally, remove this new pivot from the older pivot equations that contain it, to keep the second property.</li>
+      </ol>
+      <p>Figure&nbsp;3 goes through these steps on the small example.</p>
+
+      <figure class="figure" id="fig-system">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Gauss-Jordan elimination on the small example, one instruction at a time. The table shows the pivot equations; a pivot is determined when its equation holds nothing but itself. The chosen pivot is the first name in alphabetical order.</figcaption>
+      </figure>
+
+      <p>At the third instruction, <code>A</code> is given: replacing it with the pivot equation of <code>A</code> yields the position of <code>P</code>, and removing <code>P</code> from the equation of <code>A</code> then determines <code>A</code> too. At the last one, <code>P</code> and then <code>Q</code> are replaced, and only <code>X</code> is left: this is exactly the computation done by hand above. At the end, the pivot <code>R</code> still depends on <code>S</code> and <code>T</code>, which nothing pins down: they are called <strong>free variables</strong>.</p>
+
+      <h3>The code</h3>
+      <p>A single operation is used throughout: subtracting a multiple of one equation from another.</p>
+<pre><code class="language-python">
+def subtract(left, right, factor, pivot_left, pivot_right):
+    left = dict(left)
+    for name, coefficient in pivot_left.items():
+        value = left.get(name, 0) - factor * coefficient
+        if value:
+            left[name] = value
+        else:
+            left.pop(name, None)
+    right = (right[0] - factor * pivot_right[0], right[1] - factor * pivot_right[1])
+    return left, right
+</code></pre>
+      <p>The function <code>solve</code> follows the four steps. The dictionary <code>pivots</code> maps each pivot to its equation:</p>
+<pre><code class="language-python">
+def solve(instructions):
+    pivots = {}
+    for name, rule in instructions:
+        left, right = equation(name, rule)
+        for other in [other for other in left if other in pivots]:
+            left, right = subtract(left, right, left[other], *pivots[other])
+        if not left:
+            if right != ORIGIN:
+                raise ValueError(f"the instruction for {name} contradicts the others")
+            continue
+        new = min(left)
+        factor = left[new]
+        left = {other: c / factor for other, c in left.items()}
+        right = (right[0] / factor, right[1] / factor)
+        for other, (pivot_left, pivot_right) in pivots.items():
+            if new in pivot_left:
+                pivots[other] = subtract(pivot_left, pivot_right, pivot_left[new], left, right)
+        pivots[new] = (left, right)
+    return {name: right for name, (left, right) in pivots.items() if len(left) == 1}
+</code></pre>
+      <p>Removing a pivot from an equation never brings in another pivot, since that pivot's equation contains none: this is why a single pass is enough in step 1. The choice of the new pivot does not affect the result; <code>min(left)</code> takes the first name in alphabetical order, which makes the computation reproducible. Fractions really matter here: dividing by a coefficient can produce thirds or fifths, and comparisons with zero must be exact.</p>
+      <p>At the end, a location is <strong>determined</strong> if the equation of its pivot holds nothing but itself: it then reads “name = position”. If it holds other names, those are free variables, and the position of the pivot would change with whatever values they were given. A name that is the pivot of no equation is itself free.</p>
+<pre><code class="language-python">
+def part2(instructions, target=BURIED):
+    known = solve(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+</code></pre>
+
+      <h3>On the input</h3>
+      <p>The input used to write this page mentions 885 names (603 described and 282 never described) and holds 794 instructions. The elimination meets no redundant equation and no contradiction: the 794 equations are <strong>independent</strong>, each one brings a pivot. That leaves 885&nbsp;−&nbsp;794&nbsp;=&nbsp;91 free names, so not everything can be placed. Still, elimination determines 616 locations, against 238 for the spreading of part&nbsp;1 and 317 for spreading both ways. <code>X</code> is one of them, and so is <code>SHOVEL</code>, at the same position as in part&nbsp;1.</p>
+      <p>So the “unrelated” instructions of the statement were not useless. The multiple descriptions, which looked like dead ends in part&nbsp;1, are needed here: if only the first description of each name is kept, elimination determines just 221 locations, and <code>X</code> is no longer among them.</p>
+
+      <h3>Spreading as a special case</h3>
+      <p>The spreading of part&nbsp;1 is an elimination in which an equation is only handled once all its names but one are known. In that case step 1 reduces it to “name = position”, and step 4 has nothing to do. We keep the spreading for part&nbsp;1: it is easier to follow and its cost is linear. The more general elimination is used for part&nbsp;2, and the tests check that it places at least every location the spreading places, at the same positions.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution, as it appears in the repository, with both parts.</p>
+      <div class="code-file">days/day07/solution.py</div>
+<!-- code:days/day07/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 7: Lava Flows."""
+
+import re
+import sys
+from collections import deque
+from fractions import Fraction
+from pathlib import Path
+
+TARGET = "SHOVEL"  # part 1
+BURIED = "X"  # part 2: the barrel is under the X
+ORIGIN = (Fraction(0), Fraction(0))
+
+# The three kinds of instructions. A name is one or more capital letters.
+AT = re.compile(r"([A-Z]+) is at (-?\d+),(-?\d+)")
+FROM = re.compile(r"([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)")
+BETWEEN = re.compile(r"([A-Z]+) is between ([A-Z]+) and ([A-Z]+)")
+
+
+def parse(text):
+    """Read the instructions as a list of (name, rule) pairs, in input order.
+
+    A rule is a tuple whose first item tells its kind:
+      ("at", x, y), ("from", dx, dy, other) or ("between", first, second).
+    A name may be described by several instructions: they are all kept.
+    """
+    instructions = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if m := AT.fullmatch(line):
+            instructions.append((m[1], ("at", int(m[2]), int(m[3]))))
+        elif m := FROM.fullmatch(line):
+            instructions.append((m[1], ("from", int(m[2]), int(m[3]), m[4])))
+        elif m := BETWEEN.fullmatch(line):
+            instructions.append((m[1], ("between", m[2], m[3])))
+        else:
+            raise ValueError(f"malformed line {line!r}")
+    return instructions
+
+
+def needs(rule):
+    """The names whose positions must be known before this rule can be applied."""
+    kind = rule[0]
+    if kind == "from":
+        return {rule[3]}
+    if kind == "between":
+        return {rule[1], rule[2]}
+    return set()
+
+
+def apply(rule, known):
+    """Position given by a rule, once the positions it needs are known.
+
+    Positions are fractions, so that a halfway point is exact even when the
+    two ends are an odd distance apart.
+    """
+    kind = rule[0]
+    if kind == "at":
+        return Fraction(rule[1]), Fraction(rule[2])
+    if kind == "from":
+        x, y = known[rule[3]]
+        return x + rule[1], y + rule[2]
+    (x1, y1), (x2, y2) = known[rule[1]], known[rule[2]]
+    return (x1 + x2) / 2, (y1 + y2) / 2
+
+
+def locate(instructions):
+    """Position of every location that the instructions can place.
+
+    The positions spread out from the locations given directly ("is at"):
+    each time a location becomes known, the instructions that were waiting
+    for it lose one missing name, and those that miss nothing more are
+    applied. An instruction that needs a name never described, or that is
+    caught in a cycle, simply never becomes ready.
+
+    When a location is placed by several instructions, they must agree.
+    """
+    users = {}  # name -&gt; indices of the instructions that need it
+    missing = []  # number of needed names not known yet, per instruction
+    ready = deque()
+    for index, (name, rule) in enumerate(instructions):
+        needed = needs(rule)
+        missing.append(len(needed))
+        for other in needed:
+            users.setdefault(other, []).append(index)
+        if not needed:
+            ready.append(index)
+
+    known = {}
+    while ready:
+        name, rule = instructions[ready.popleft()]
+        position = apply(rule, known)
+        if name in known:
+            if known[name] != position:
+                raise ValueError(f"{name} is placed at two different positions")
+            continue
+        known[name] = position
+        for index in users.get(name, []):
+            missing[index] -= 1
+            if missing[index] == 0:
+                ready.append(index)
+    return known
+
+
+def show(position):
+    """Write a position as "x,y" (a fraction such as 7/2 if it is not whole)."""
+    return ",".join(str(value) for value in position)
+
+
+def equation(name, rule):
+    """Write an instruction as a linear equation between positions.
+
+    The left side maps names to coefficients, the right side is a constant
+    position:   at:      name = (x, y)
+                from:    name - other = (dx, dy)
+                between: 2 * name - first - second = (0, 0)
+    Coefficients of a name that appears twice are added up, and dropped if
+    they cancel out.
+    """
+    kind = rule[0]
+    if kind == "at":
+        terms, constant = [(name, 1)], (rule[1], rule[2])
+    elif kind == "from":
+        terms, constant = [(name, 1), (rule[3], -1)], (rule[1], rule[2])
+    else:
+        terms, constant = [(name, 2), (rule[1], -1), (rule[2], -1)], (0, 0)
+    left = {}
+    for other, coefficient in terms:
+        left[other] = left.get(other, 0) + Fraction(coefficient)
+    left = {other: c for other, c in left.items() if c}
+    return left, (Fraction(constant[0]), Fraction(constant[1]))
+
+
+def subtract(left, right, factor, pivot_left, pivot_right):
+    """The equation (left = right) minus `factor` times (pivot_left = pivot_right)."""
+    left = dict(left)
+    for name, coefficient in pivot_left.items():
+        value = left.get(name, 0) - factor * coefficient
+        if value:
+            left[name] = value
+        else:
+            left.pop(name, None)
+    right = (right[0] - factor * pivot_right[0], right[1] - factor * pivot_right[1])
+    return left, right
+
+
+def solve(instructions):
+    """Position of every location that the instructions determine, by
+    Gauss-Jordan elimination on all the equations at once.
+
+    `pivots` maps a name to an equation in which that name has coefficient 1
+    and no other pivot name appears. Each new equation is first rid of the
+    pivot names it contains; what is left either reduces to 0 = 0 (it adds
+    nothing), to 0 = something else (a contradiction), or gives a new pivot,
+    which is then removed from the earlier pivot equations. At the end, a
+    pivot whose equation holds no other name is determined; the others depend
+    on names that the instructions leave free.
+    """
+    pivots = {}
+    for name, rule in instructions:
+        left, right = equation(name, rule)
+        for other in [other for other in left if other in pivots]:
+            left, right = subtract(left, right, left[other], *pivots[other])
+        if not left:
+            if right != ORIGIN:
+                raise ValueError(f"the instruction for {name} contradicts the others")
+            continue
+        new = min(left)  # any name of the equation would do; min() is reproducible
+        factor = left[new]
+        left = {other: c / factor for other, c in left.items()}
+        right = (right[0] / factor, right[1] / factor)
+        for other, (pivot_left, pivot_right) in pivots.items():
+            if new in pivot_left:
+                pivots[other] = subtract(pivot_left, pivot_right, pivot_left[new], left, right)
+        pivots[new] = (left, right)
+    return {name: right for name, (left, right) in pivots.items() if len(left) == 1}
+
+
+def part1(instructions, target=TARGET):
+    known = locate(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+
+
+def part2(instructions, target=BURIED):
+    known = solve(instructions)
+    if target not in known:
+        raise ValueError(f"{target} cannot be located")
+    return show(known[target])
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day07.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    instructions = parse(path.read_text())
+    print("Part 1:", part1(instructions))
+    print("Part 2:", part2(instructions))
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day07.txt</code>:</p>
+<pre><code>python3 days/day07/solution.py</code></pre>
+
+      <h2 id="cost">Cost of the solution</h2>
+      <p>Let <var>n</var> be the number of instructions.</p>
+      <ul>
+        <li>Reading handles each line once.</li>
+        <li>The set-up in <code>locate</code> goes through each instruction once and adds at most two entries to <code>users</code>.</li>
+        <li>Each instruction enters the queue at most once, because its count drops to 0 only once. It is therefore applied at most once.</li>
+        <li>When a location is placed, we go through its list of users. A location is placed only once, and each instruction appears in at most two lists: at most 2<var>n</var> decrements in all.</li>
+      </ul>
+      <p>The total number of operations is thus proportional to <var>n</var>: the cost is said to be <strong>linear</strong>, written O(<var>n</var>). This assumes that looking up a dictionary takes constant time, which holds on average for the <strong>hash tables</strong> that Python dictionaries are built on. Memory is also proportional to <var>n</var>: the instructions, the counts, the lists of users and the positions.</p>
+      <p>Fractions have a cost of their own: a chain of <var>k</var> halfway points can produce a denominator of 2<sup><var>k</var></sup>, and arithmetic on large integers is slower. In the input used to write this page almost every position is whole, and the solution answers in a few hundredths of a second.</p>
+      <p>By comparison, the recursive version only does the computations the shovel needs (155 locations instead of 238 here), but it has to handle multiple descriptions by backtracking, and its recursion is as deep as the longest chain of dependencies. Python limits that depth to 1,000 calls by default: a longer chain would raise a <code>RecursionError</code>, which the spreading, not being recursive, avoids.</p>
+      <p>The elimination of part&nbsp;2 costs more. With <var>n</var> equations, each new equation may have to be combined with every pivot already there, then every pivot with the new equation, and equations may grow longer as they are combined. In the worst case the cost grows like <var>n</var><sup>3</sup>. In the input used to write this page the equations stay short: the elimination performs 2,026 equation subtractions in all, and both parts answer together in a few hundredths of a second.</p>
+
+      <h2 id="edge-cases">Edge cases</h2>
+      <h3>A name that is never described</h3>
+      <p>The instructions that depend on it never become ready. They raise no error; only the locations they would have placed remain unknown. If the shovel is one of them, <code>part1</code> reports it with a <code>ValueError</code>.</p>
+      <h3>A cycle</h3>
+      <p>If <code>A</code> is defined from <code>B</code> and <code>B</code> from <code>A</code>, with no other description, neither ever becomes ready: both counts stay at 1. The spreading ends normally, without looping. The recursive version would call itself endlessly, until the depth error. The input used to write this page has no cycle, but the code does not assume so.</p>
+      <h3>Several descriptions of the same location</h3>
+      <p>The first applicable description places the location. If another one becomes applicable later, its position is compared with the first: a difference raises a <code>ValueError</code>, since the puzzle would then have no single answer. Thanks to fractions, the comparison is exact.</p>
+      <h3>A halfway point that is not whole</h3>
+      <p>The position stays exact, and <code>show</code> writes it as a fraction, for example <code>3/2,2</code>. The statement does not say how such an answer should be written; if the shovel fell on a half unit, it would be a sign to read the statement again rather than to round silently.</p>
+      <h3>A contradiction in the system</h3>
+      <p>If an equation reduces to “0 = (a, b)” with (a, b) other than (0, 0), the instructions contradict one another, and <code>solve</code> raises a <code>ValueError</code>. A redundant equation, which reduces to “0 = (0, 0)”, is simply ignored.</p>
+      <h3>X is not determined</h3>
+      <p>If <code>X</code> still depends on a free variable at the end of the elimination, there is no single answer, and <code>part2</code> reports it with a <code>ValueError</code> rather than picking arbitrary values for the free names.</p>
+      <h3>The order of the lines</h3>
+      <p>It has no effect on the result: a rule is applied once the locations it depends on are known, wherever it sits in the file. The tests check this by shuffling the lines of the example.</p>
+      <h3>A malformed line</h3>
+      <p>A line that matches none of the three forms, such as <code>A is near B</code> or a name in lower case, raises a <code>ValueError</code> that quotes it. Empty lines are ignored.</p>
+
+      <h2 id="try">Try it with your data</h2>
+      <p>You can paste your own instructions here. The computation runs in your browser, with the same algorithms translated into JavaScript; no data is sent anywhere. Besides the positions of the shovel and of <code>X</code>, the tool reports how many names are described several times or never, and draws every placed location, singling out those the shovel depends on.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Positions of the shovel and of X, and map of the locations placed by the spreading. For part&nbsp;1, positions are computed with floating-point numbers, which are exact for halves, quarters and so on as long as the chains of halfway points stay short; the elimination of part&nbsp;2 uses exact fractions.</figcaption>
+      </figure>
+
+      <h2 id="exercises">Going further</h2>
+      <ol>
+        <li><strong>The useful instructions.</strong> Write a function that returns the set of locations the shovel depends on, as Figure&nbsp;4 does. What information must be kept during the spreading to be able to work back from the shovel to those locations?</li>
+        <li><strong>Backtracking.</strong> Change the recursive version so that it accepts several descriptions per name: it tries each description in turn and returns <code>None</code> if none works out. How can you avoid exploring the same dead end twice?</li>
+        <li><strong>Detecting cycles.</strong> In the recursive version, a cycle leads to endless recursion. Add a set of names “being computed” to detect it and raise an explicit error.</li>
+        <li><strong>Waves.</strong> Group the locations into “waves”: wave 0 holds the locations given directly, and a location belongs to wave <var>k</var>&nbsp;+&nbsp;1 if the latest wave it depends on is <var>k</var>. How many waves does it take to reach the shovel in your input? How does that relate to the longest chain of dependencies?</li>
+        <li><strong>Spreading both ways.</strong> Write the version of the spreading that uses an instruction as soon as a single one of its names is unknown, whichever it is. Check that it places 317 locations on the input of this page, or count how many it places on yours.</li>
+        <li><strong>The useful equations.</strong> Among the 794 instructions, which ones are actually needed to determine <code>X</code>? Hint: keep, for each pivot equation, the set of instructions it is a combination of.</li>
+        <li><strong>The free names.</strong> Give the value (0, 0) to every free name and deduce a position for every name. Check that it satisfies every instruction. Do the positions of the determined locations depend on that choice?</li>
+        <li><strong>Without fractions.</strong> Multiply every coordinate by a well-chosen power of 2 so as to handle only integers. Which power is enough, and how can it be worked out from the instructions?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Day navigation"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day07.js"></script>
+</body>
+</html>

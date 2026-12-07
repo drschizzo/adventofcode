@@ -60,5 +60,14 @@ window.AOC = {
         en: "Finding the middle of a grid of lights known only by its wires, by removing its borders one by one; then placing every light from its distances to two corners and the eight symmetries of the square.",
       },
     },
+    {
+      day: 7,
+      stars: 2,
+      title: { fr: "Les coulées de lave", en: "Lava Flows" },
+      summary: {
+        fr: "Retrouver une pelle à partir d'instructions qui dépendent les unes des autres, en propageant les positions depuis les lieux connus ; puis trouver un lieu jamais décrit en résolvant toutes les instructions comme un système d'équations linéaires.",
+        en: "Finding a shovel from instructions that depend on one another, by spreading positions from the known locations; then finding a location that is never described by solving all the instructions as a system of linear equations.",
+      },
+    },
   ],
 };
