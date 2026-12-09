@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 8 · Le col du mot de passe — Advent of Code 2026</title>
+  <meta name="description" content="Allonger une graine de lettres étape par étape jusqu'à pouvoir y lire un mot de passe : explication pas à pas de la solution du jour 8.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="8">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 8 · 8 décembre 2026</p>
+    <h1>Le col du mot de passe</h1>
+    <p class="original">Titre original : « Word Pass »</p>
+    <p class="lead">Un mot de passe est caché dans une longue chaîne de lettres, fabriquée à partir d'une courte graine par une règle de recopie. Il suffit de suivre cette règle jusqu'à ce que la chaîne soit assez longue, puis d'y lire les lettres demandées. Le travail consiste surtout à bien compter : quelles positions chaque étape lit, combien d'étapes sont nécessaires, et pourquoi la chaîne a toujours assez de lettres pour l'étape suivante. On remarque ensuite que chaque lettre de la chaîne est la copie d'une lettre plus ancienne, ce qui permet de la faire remonter jusqu'à la graine. C'est cette remarque qui résout la seconde partie, où le mot de passe se trouve si loin qu'il est impossible de construire la chaîne jusqu'à lui.</p>
+    <ul class="tags"><li>chaînes de caractères</li><li>listes</li><li>indices</li><li>simulation</li><li>sommes d'entiers</li><li>racine carrée entière</li><li>complexité</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>L'entrée donne trois paramètres : une <strong>graine</strong>, c'est-à-dire une courte suite de lettres, la position de départ du mot de passe et sa longueur. On allonge la graine par une suite d'<strong>étapes</strong>, numérotées 1, 2, 3… L'étape <var>n</var> prend les <var>n</var> lettres qui commencent à la <var>n</var>-ième lettre de la chaîne, et les recopie <em>dans l'ordre inverse</em> à la fin de la chaîne. Quand la chaîne est assez longue, le mot de passe est formé des lettres situées à partir de la position de départ, sur la longueur demandée.</p>
+      <p>Les positions sont comptées à partir de 1 : la « 60<sup>e</sup> lettre » est la soixantième en partant du début.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>Dans l'exemple, la graine est <code>abcde</code>, et le mot de passe commence à la lettre 60 et compte 8 lettres.</p>
+      <ul>
+        <li>À l'étape 1, on prend 1 lettre à partir de la position 1, <code>a</code>, et on l'ajoute à la fin : <code>abcdea</code>.</li>
+        <li>À l'étape 2, on prend 2 lettres à partir de la position 2, <code>bc</code>, et on ajoute <code>cb</code> : <code>abcdeacb</code>.</li>
+        <li>À l'étape 3, on prend 3 lettres à partir de la position 3, <code>cde</code>, et on ajoute <code>edc</code> : <code>abcdeacbedc</code>.</li>
+      </ul>
+      <p>La règle se résume ainsi : <strong>l'étape <var>n</var> lit les positions <var>n</var> à 2<var>n</var>&nbsp;−&nbsp;1</strong>. Pour <var>n</var>&nbsp;=&nbsp;3, ce sont les positions 3, 4 et 5. Il vaut la peine de l'écrire sous cette forme, car le principal risque du problème est un décalage d'une unité : lire une lettre trop tôt ou trop tard, ou en lire une de trop.</p>
+      <p>La figure&nbsp;1 rejoue les onze étapes de l'exemple. Les lettres lues sont encadrées en vert, les lettres ajoutées en rouge ; les petits numéros sous les cases indiquent l'ordre de lecture, et montrent que la première lettre lue devient la dernière ajoutée.</p>
+
+      <figure class="figure wide" id="fig-steps">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> La graine <code>abcde</code> allongée étape par étape. Au-dessus de chaque case figure sa position, comptée à partir de 1. La case à cocher encadre en or les huit lettres du mot de passe.</figcaption>
+      </figure>
+
+      <p>En parcourant la figure, on remarque trois choses.</p>
+      <ul>
+        <li>La zone lue avance d'une case et s'élargit d'une case à chaque étape. Elle reste près du début de la chaîne, alors que les lettres ajoutées vont toujours à la fin.</li>
+        <li>La chaîne s'allonge de plus en plus vite : de 1 lettre à l'étape 1, de 11 lettres à l'étape 11.</li>
+        <li>Après l'étape 10, la chaîne compte 60 lettres : elle contient la première lettre du mot de passe, mais pas les sept suivantes. Il faut l'étape 11, qui porte la chaîne à 71 lettres, pour pouvoir lire les positions 60 à 67 : <code>dceacbed</code>.</li>
+      </ul>
+
+      <h2 id="etape" data-toc="Une étape">Écrire une étape</h2>
+      <p>En Python, les positions d'une chaîne ou d'une liste sont numérotées à partir de 0 : ce sont des <strong>indices</strong>. La position <var>p</var> de l'énoncé correspond donc à l'indice <var>p</var>&nbsp;−&nbsp;1. Les positions <var>n</var> à 2<var>n</var>&nbsp;−&nbsp;1 deviennent les indices <var>n</var>&nbsp;−&nbsp;1 à 2<var>n</var>&nbsp;−&nbsp;2. Une <strong>tranche</strong> Python, notée <code>letters[a:b]</code>, contient les éléments d'indice <var>a</var> inclus à <var>b</var> exclu ; la tranche des lettres lues est donc <code>letters[n - 1 : 2 * n - 1]</code>, qui contient bien (2<var>n</var>&nbsp;−&nbsp;1)&nbsp;−&nbsp;(<var>n</var>&nbsp;−&nbsp;1)&nbsp;=&nbsp;<var>n</var> lettres.</p>
+      <p>Il reste à inverser ces lettres et à les ajouter à la fin :</p>
+<pre><code class="language-python">
+letters.extend(reversed(letters[step - 1 : 2 * step - 1]))
+</code></pre>
+      <p><code>reversed</code> parcourt la tranche de la fin vers le début, et <code>extend</code> ajoute un à un les éléments parcourus à la fin de la liste. L'ordre des opérations compte : la tranche est une <em>copie</em> des lettres lues, faite avant le moindre ajout. On n'a donc pas à se demander ce qui se passerait si la zone lue rejoignait la zone écrite.</p>
+
+      <h3>Pourquoi une liste plutôt qu'une chaîne&nbsp;?</h3>
+      <p>Les chaînes de Python ne sont pas modifiables : écrire <code>text = text + block</code> fabrique une nouvelle chaîne et y recopie toutes les lettres de l'ancienne. Répétée à chaque étape, cette recopie coûte de plus en plus cher. Une liste, au contraire, peut s'allonger sur place ; on ne la convertit en chaîne qu'une fois, à la fin, avec <code>"".join</code>. Sur les quelques milliers de lettres de ce problème, la différence ne se mesure guère, mais la liste exprime plus exactement ce que fait l'algorithme : ajouter des lettres à la fin d'une suite.</p>
+
+      <h2 id="combien" data-toc="Combien d'étapes">Combien d'étapes&nbsp;?</h2>
+      <p>Pour lire un mot de passe qui commence à la position <var>d</var> et compte <var>ℓ</var> lettres, il faut que la chaîne contienne la position <var>d</var>&nbsp;+&nbsp;<var>ℓ</var>&nbsp;−&nbsp;1. Notons <var>P</var> ce nombre de lettres nécessaires (67 dans l'exemple). Le plus simple est de répéter les étapes tant que la chaîne est plus courte que <var>P</var>.</p>
+      <p>On peut aussi prévoir le résultat. L'étape <var>n</var> ajoute <var>n</var> lettres ; après <var>k</var> étapes, une graine de <var>s</var> lettres est devenue une chaîne de</p>
+      <div class="equation">s + 1 + 2 + … + k = s + k(k + 1)/2 lettres.</div>
+      <p>La somme 1&nbsp;+&nbsp;2&nbsp;+&nbsp;…&nbsp;+&nbsp;<var>k</var> vaut <var>k</var>(<var>k</var>&nbsp;+&nbsp;1)/2 : en l'écrivant une seconde fois à l'envers sous elle-même, chaque colonne donne <var>k</var>&nbsp;+&nbsp;1, et il y a <var>k</var> colonnes. Dans l'exemple, 5&nbsp;+&nbsp;10&nbsp;×&nbsp;11/2&nbsp;=&nbsp;60 et 5&nbsp;+&nbsp;11&nbsp;×&nbsp;12/2&nbsp;=&nbsp;71, ce qui confirme qu'il faut 11 étapes pour atteindre 67 lettres.</p>
+      <p>Comme <var>k</var>(<var>k</var>&nbsp;+&nbsp;1)/2 est proche de <var>k</var>²/2, le nombre d'étapes est de l'ordre de √(2<var>P</var>) : il croît beaucoup moins vite que la longueur demandée. L'entrée utilisée pour écrire cette page demande environ 1&nbsp;250 lettres, que 50 étapes suffisent à produire.</p>
+
+      <h3>La chaîne est-elle toujours assez longue&nbsp;?</h3>
+      <p>Avant l'étape <var>n</var>, la chaîne doit contenir la position 2<var>n</var>&nbsp;−&nbsp;1, la dernière lue. L'énoncé ne dit rien de ce cas, et il vaut la peine de le vérifier. Avant l'étape <var>n</var>, la chaîne compte <var>s</var>&nbsp;+&nbsp;(<var>n</var>&nbsp;−&nbsp;1)<var>n</var>/2 lettres. Le tableau ci-dessous compare ce nombre, pour <var>s</var>&nbsp;=&nbsp;2, à la position 2<var>n</var>&nbsp;−&nbsp;1 :</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Étape <var>n</var></th><th style="text-align:right">Lettres avant l'étape</th><th style="text-align:right">Dernière position lue</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td class="n">2</td><td class="n">1</td></tr>
+          <tr><td>2</td><td class="n">3</td><td class="n">3</td></tr>
+          <tr><td>3</td><td class="n">5</td><td class="n">5</td></tr>
+          <tr><td>4</td><td class="n">8</td><td class="n">7</td></tr>
+          <tr><td>5</td><td class="n">12</td><td class="n">9</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Aux étapes 2 et 3, la chaîne a tout juste assez de lettres ; ensuite, la longueur, qui croît comme <var>n</var>²/2, prend de plus en plus d'avance sur 2<var>n</var>&nbsp;−&nbsp;1, qui ne croît que de 2 par étape. Une graine de deux lettres ou plus suffit donc toujours. En revanche, une graine d'une seule lettre devient <code>aa</code> à l'étape 1, et l'étape 2 voudrait lire les positions 2 et 3 d'une chaîne qui n'en a que deux. La solution vérifie cette condition à chaque étape et lève une erreur plutôt que de lire une tranche trop courte, que Python accepterait sans rien dire.</p>
+
+      <h2 id="mot-de-passe" data-toc="Lire le mot de passe">Lire le mot de passe</h2>
+      <p>La fonction <code>extend</code> répète les étapes jusqu'à atteindre la taille demandée, et <code>password</code> découpe le résultat :</p>
+<pre><code class="language-python">
+def extend(seed, size):
+    letters = list(seed)
+    step = 0
+    while len(letters) &lt; size:
+        step += 1
+        letters.extend(reversed(letters[step - 1 : 2 * step - 1]))
+    return "".join(letters)
+
+
+def password(seed, start, length):
+    text = extend(seed, start - 1 + length)
+    return text[start - 1 : start - 1 + length]
+</code></pre>
+      <p>Les mêmes conversions de positions en indices reviennent : le mot de passe occupe les positions <var>d</var> à <var>d</var>&nbsp;+&nbsp;<var>ℓ</var>&nbsp;−&nbsp;1, donc les indices <var>d</var>&nbsp;−&nbsp;1 inclus à <var>d</var>&nbsp;−&nbsp;1&nbsp;+&nbsp;<var>ℓ</var> exclu. Si la graine est déjà assez longue, la boucle ne s'exécute pas et le mot de passe est lu directement dans la graine. Sur l'exemple, <code>password("abcde", 60, 8)</code> renvoie <code>dceacbed</code>, la valeur annoncée.</p>
+
+      <h2 id="origine" data-toc="D'où vient une lettre">D'où vient chaque lettre&nbsp;?</h2>
+      <p>Aucune étape n'invente de lettre : chacune recopie des lettres déjà présentes. Toute lettre ajoutée est donc la copie d'une lettre plus ancienne, elle-même copie d'une lettre plus ancienne encore, et ainsi de suite jusqu'à la graine. On peut suivre ce chemin à rebours par le calcul.</p>
+      <p>Notons <var>L</var>(<var>n</var>)&nbsp;=&nbsp;<var>s</var>&nbsp;+&nbsp;<var>n</var>(<var>n</var>&nbsp;+&nbsp;1)/2 la longueur après l'étape <var>n</var>. Une position <var>p</var> située après la graine a été ajoutée par la plus petite étape <var>n</var> telle que <var>L</var>(<var>n</var>)&nbsp;≥&nbsp;<var>p</var> ; elle est la <var>j</var>-ième lettre ajoutée par cette étape, avec <var>j</var>&nbsp;=&nbsp;<var>p</var>&nbsp;−&nbsp;<var>L</var>(<var>n</var>&nbsp;−&nbsp;1). Comme les lettres sont recopiées à l'envers, la première ajoutée est la dernière lue (position 2<var>n</var>&nbsp;−&nbsp;1), la deuxième est l'avant-dernière, et la <var>j</var>-ième vient de la position 2<var>n</var>&nbsp;−&nbsp;<var>j</var>.</p>
+      <p>Prenons la position 60 de l'exemple. <var>L</var>(9)&nbsp;=&nbsp;50 et <var>L</var>(10)&nbsp;=&nbsp;60 : elle a été ajoutée par l'étape 10, dont elle est la 10<sup>e</sup> lettre. Elle copie donc la position 20&nbsp;−&nbsp;10&nbsp;=&nbsp;10. Celle-ci a été ajoutée par l'étape 3 (<var>L</var>(2)&nbsp;=&nbsp;8, <var>L</var>(3)&nbsp;=&nbsp;11), dont elle est la 2<sup>e</sup> lettre : elle copie la position 6&nbsp;−&nbsp;2&nbsp;=&nbsp;4, qui fait partie de la graine. La première lettre du mot de passe est donc le <code>d</code> de <code>abcde</code>. La figure&nbsp;2 fait ce calcul pour n'importe quelle position.</p>
+
+      <figure class="figure wide" id="fig-trace">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> La chaîne de l'exemple après onze étapes. Cliquer sur une lettre, ou déplacer le curseur, fait apparaître ses ancêtres : la lettre qu'elle copie (↑1), la lettre que celle-ci copie (↑2), et ainsi de suite jusqu'à la graine.</figcaption>
+      </figure>
+
+      <p>Les chemins sont très courts : dans l'exemple, aucun ne dépasse trois copies. C'est que la zone lue reste au voisinage des positions <var>n</var> à 2<var>n</var>, alors que l'étape <var>n</var> écrit autour de la position <var>n</var>²/2. Une lettre ajoutée vers la position <var>p</var> copie donc une lettre située vers √(2<var>p</var>), beaucoup plus près du début. Pour la première partie, ce calcul n'est pas nécessaire, puisque construire la chaîne est rapide. Il devient indispensable dans la seconde.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : un mot de passe très lointain</h2>
+      <p>Le protocole a changé : il faut ajouter 100&nbsp;000&nbsp;000&nbsp;000&nbsp;000 (10<sup>14</sup>, cent mille milliards) à la position de départ. Dans l'exemple, le mot de passe commence maintenant à la lettre 100&nbsp;000&nbsp;000&nbsp;000&nbsp;060 et vaut <code>edebcaac</code>.</p>
+
+      <h3>Construire la chaîne n'est plus possible</h3>
+      <p>La solution de la partie&nbsp;1 construirait une liste de 10<sup>14</sup> lettres. Même en ne stockant qu'un octet par lettre, ce qui est bien moins que ce qu'occupe un élément d'une liste Python, il faudrait 100&nbsp;téraoctets de mémoire ; et à cent millions de lettres par seconde, la construction durerait plus de onze jours. Il faut donc trouver les huit lettres sans fabriquer celles qui les précèdent.</p>
+      <p>C'est exactement ce que permet le chemin de la figure&nbsp;2. Pour connaître la lettre d'une position, on cherche la position qu'elle copie, puis celle que cette dernière copie, et ainsi de suite jusqu'à tomber dans la graine. Aucune lettre n'est construite : on ne manipule que des numéros de positions.</p>
+
+      <h3>Trouver l'étape sans la chercher</h3>
+      <p>Dans la figure&nbsp;2, l'étape qui a ajouté une position <var>p</var> était trouvée en essayant <var>n</var>&nbsp;=&nbsp;1, 2, 3… jusqu'à ce que <var>L</var>(<var>n</var>)&nbsp;≥&nbsp;<var>p</var>. Pour <var>p</var>&nbsp;=&nbsp;10<sup>14</sup>, la réponse est vers <var>n</var>&nbsp;≈&nbsp;√(2&nbsp;×&nbsp;10<sup>14</sup>)&nbsp;≈&nbsp;14&nbsp;millions : quatorze millions d'essais pour une seule lettre, c'est faisable mais lent en Python. On peut plutôt résoudre l'inégalité.</p>
+      <p>Posons <var>m</var>&nbsp;=&nbsp;<var>p</var>&nbsp;−&nbsp;<var>s</var>, le nombre de lettres ajoutées jusqu'à la position <var>p</var> incluse. On cherche le plus petit <var>n</var> tel que <var>n</var>(<var>n</var>&nbsp;+&nbsp;1)/2&nbsp;≥&nbsp;<var>m</var>. L'équation <var>n</var>²&nbsp;+&nbsp;<var>n</var>&nbsp;−&nbsp;2<var>m</var>&nbsp;=&nbsp;0 a pour solution positive</p>
+      <div class="equation">n = (√(8m + 1) − 1) / 2.</div>
+      <p>Si cette valeur est entière, <var>p</var> est la dernière lettre ajoutée par l'étape <var>n</var> ; sinon, il faut l'arrondir à l'entier supérieur. Calculer cette racine carrée avec des nombres à virgule (<code>math.sqrt</code>) serait risqué : ces nombres n'ont qu'environ seize chiffres significatifs, et une erreur d'arrondi sur une valeur proche d'un entier donnerait la mauvaise étape. Python fournit <code>math.isqrt</code>, la <strong>racine carrée entière</strong> : le plus grand entier dont le carré ne dépasse pas le nombre donné, calculée exactement quelle que soit sa taille. La valeur <code>(isqrt(8 * m + 1) - 1) // 2</code> est alors le plus grand <var>n</var> tel que <var>n</var>(<var>n</var>&nbsp;+&nbsp;1)/2&nbsp;≤&nbsp;<var>m</var> ; il suffit d'ajouter 1 s'il n'y a pas égalité.</p>
+<pre><code class="language-python">
+def step_of(seed_length, position):
+    m = position - seed_length
+    n = (isqrt(8 * m + 1) - 1) // 2
+    return n if n * (n + 1) // 2 == m else n + 1
+</code></pre>
+
+      <h3>Remonter jusqu'à la graine</h3>
+      <p>Le reste reprend la formule de la figure&nbsp;2 : la position <var>p</var> est la <var>j</var>-ième lettre ajoutée par l'étape <var>n</var>, avec <var>j</var>&nbsp;=&nbsp;<var>p</var>&nbsp;−&nbsp;<var>L</var>(<var>n</var>&nbsp;−&nbsp;1), et elle copie la position 2<var>n</var>&nbsp;−&nbsp;<var>j</var>.</p>
+<pre><code class="language-python">
+def source(seed_length, position):
+    n = step_of(seed_length, position)
+    j = position - (seed_length + (n - 1) * n // 2)
+    return 2 * n - j
+
+
+def letter_at(seed, position):
+    while position &gt; len(seed):
+        position = source(len(seed), position)
+    return seed[position - 1]
+</code></pre>
+      <p>Prenons la première lettre du mot de passe de l'exemple, à la position <var>p</var>&nbsp;=&nbsp;100&nbsp;000&nbsp;000&nbsp;000&nbsp;060. Elle a été ajoutée par l'étape 14&nbsp;142&nbsp;136, avant laquelle la chaîne comptait 99&nbsp;999&nbsp;998&nbsp;250&nbsp;185 lettres ; elle en est donc la 1&nbsp;749&nbsp;875<sup>e</sup> lettre, et copie la position 2&nbsp;×&nbsp;14&nbsp;142&nbsp;136&nbsp;−&nbsp;1&nbsp;749&nbsp;875&nbsp;=&nbsp;26&nbsp;534&nbsp;397. En un seul pas, on est passé de cent mille milliards à vingt-six millions. La figure&nbsp;3 donne le chemin complet des huit lettres.</p>
+
+      <figure class="figure wide" id="fig-far">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Les huit lettres du mot de passe de l'exemple dans la partie&nbsp;2. Chaque ligne part de la position de la lettre et remonte de copie en copie jusqu'à une position de la graine <code>abcde</code> (en gras), qui donne la lettre.</figcaption>
+      </figure>
+
+      <p>Comme on l'avait annoncé, chaque pas remplace <var>p</var> par une position proche de √(2<var>p</var>) : 10<sup>14</sup>, puis 2,7&nbsp;×&nbsp;10<sup>7</sup>, puis 1,2&nbsp;×&nbsp;10<sup>4</sup>, puis quelques centaines, quelques dizaines, et la graine. Prendre la racine carrée divise par deux le nombre de chiffres ; partir d'un nombre de 15 chiffres ne demande donc qu'une poignée de pas. Avec l'entrée utilisée pour écrire cette page, aucun chemin ne dépasse sept positions.</p>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>Le mot de passe se lit lettre par lettre avec <code>letter_at</code> :</p>
+<pre><code class="language-python">
+def part2(seed, start, length, offset=OFFSET):
+    start += offset
+    return "".join(letter_at(seed, p) for p in range(start, start + length))
+</code></pre>
+      <p>Cette fonction résoudrait aussi la partie&nbsp;1 : avec <code>offset=0</code>, elle redonne <code>dceacbed</code> sur l'exemple, et un test vérifie que <code>letter_at</code> et <code>extend</code> s'accordent sur les 5&nbsp;000 premières lettres de plusieurs graines. On garde pourtant <code>extend</code> pour la partie&nbsp;1 : c'est la traduction directe de l'énoncé, et elle sert de référence pour vérifier la méthode plus indirecte de la partie&nbsp;2.</p>
+      <p>Il faut enfin reporter la condition sur la graine d'une seule lettre. <code>letter_at</code> ne parcourt pas les étapes une à une et ne rencontre donc jamais l'étape 2 impossible ; elle refuse explicitement toute position au-delà de la deuxième quand la graine n'a qu'une lettre.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties. La fonction <code>parse</code> lit les trois lignes de l'entrée avec une <strong>expression régulière</strong>, un motif qui décrit la forme attendue du texte et permet d'en extraire les parties ; une entrée d'une autre forme lève une erreur.</p>
+      <div class="code-file">days/day08/solution.py</div>
+<!-- code:days/day08/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 8: Word Pass."""
+
+import re
+import sys
+from math import isqrt
+from pathlib import Path
+
+OFFSET = 100_000_000_000_000  # part 2: added to the password start
+INPUT = re.compile(r"Seed: ([a-z]+)\s+Password start: (\d+)\s+Password length: (\d+)\s*")
+
+
+def parse(text):
+    """Read the seed, the password start (counted from 1) and its length."""
+    m = INPUT.fullmatch(text.strip() + "\n")
+    if not m:
+        raise ValueError("expected 'Seed:', 'Password start:' and 'Password length:' lines")
+    return m[1], int(m[2]), int(m[3])
+
+
+def extend(seed, size):
+    """Apply the steps to the seed until the string holds at least `size` letters.
+
+    Step n copies the n letters that start at the n-th letter (positions n to
+    2n - 1, counted from 1, that is indices n - 1 to 2n - 2) to the end of the
+    string, in reverse order. The letters are kept in a list, to which each
+    step appends in place.
+    """
+    letters = list(seed)
+    step = 0
+    while len(letters) &lt; size:
+        step += 1
+        if len(letters) &lt; 2 * step - 1:
+            raise ValueError(f"step {step} needs {2 * step - 1} letters, the string has {len(letters)}")
+        letters.extend(reversed(letters[step - 1 : 2 * step - 1]))
+    return "".join(letters)
+
+
+def password(seed, start, length):
+    """The `length` letters that begin at letter number `start` (counted from 1)."""
+    if start &lt; 1 or length &lt; 0:
+        raise ValueError("the password must start at letter 1 or later")
+    text = extend(seed, start - 1 + length)
+    return text[start - 1 : start - 1 + length]
+
+
+def step_of(seed_length, position):
+    """The step that added the letter at `position` (counted from 1, past the seed).
+
+    After n steps the string holds seed_length + n(n + 1)/2 letters, so the
+    answer is the smallest n for which that length reaches `position`. isqrt
+    gives the largest n with n(n + 1)/2 &lt;= position - seed_length exactly, even
+    for huge positions; one more step is needed unless it lands on the position.
+    """
+    m = position - seed_length
+    n = (isqrt(8 * m + 1) - 1) // 2
+    return n if n * (n + 1) // 2 == m else n + 1
+
+
+def source(seed_length, position):
+    """The earlier position that the letter at `position` is a copy of.
+
+    Step n adds its letters after position seed_length + (n - 1)n/2. The j-th
+    letter it adds is, because of the reversal, the j-th last letter it read:
+    position 2n - j.
+    """
+    n = step_of(seed_length, position)
+    j = position - (seed_length + (n - 1) * n // 2)
+    return 2 * n - j
+
+
+def letter_at(seed, position):
+    """The letter at `position` (counted from 1), without building the string:
+    follow the copies back until they land in the seed."""
+    if position &lt; 1:
+        raise ValueError("positions start at 1")
+    if len(seed) &lt; 2 and position &gt; len(seed) + 1:
+        raise ValueError("a seed of one letter cannot go past step 1")
+    while position &gt; len(seed):
+        position = source(len(seed), position)
+    return seed[position - 1]
+
+
+def part1(seed, start, length):
+    return password(seed, start, length)
+
+
+def part2(seed, start, length, offset=OFFSET):
+    """The password now starts far beyond what could be built: trace each letter."""
+    start += offset
+    return "".join(letter_at(seed, p) for p in range(start, start + length))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day08.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    seed, start, length = parse(path.read_text())
+    print("Part 1:", part1(seed, start, length))
+    print("Part 2:", part2(seed, start, length))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day08.txt</code> :</p>
+<pre><code>python3 days/day08/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>La <strong>complexité</strong> d'un algorithme décrit comment son temps de calcul croît avec la taille de l'entrée ; on la note <var>O</var>(…) en ne gardant que le terme qui domine. Ici, la taille qui compte n'est pas celle de l'entrée, qui tient en trois lignes, mais le nombre <var>P</var>&nbsp;=&nbsp;<var>d</var>&nbsp;+&nbsp;<var>ℓ</var>&nbsp;−&nbsp;1 de lettres à produire.</p>
+      <ul>
+        <li>Chaque lettre ajoutée est lue une fois dans la tranche, puis écrite une fois à la fin : le travail total est proportionnel au nombre de lettres produites.</li>
+        <li>La dernière étape peut dépasser <var>P</var> d'au plus <var>k</var> lettres, où <var>k</var>, le nombre d'étapes, est de l'ordre de √(2<var>P</var>). La chaîne finale compte donc moins de <var>P</var>&nbsp;+&nbsp;√(2<var>P</var>)&nbsp;+&nbsp;<var>s</var> lettres.</li>
+        <li>Le temps comme la mémoire sont donc en <var>O</var>(<var>P</var>&nbsp;+&nbsp;<var>s</var>).</li>
+      </ul>
+      <p>Pour l'entrée utilisée ici, cela représente environ 1&nbsp;300 lettres : la réponse est immédiate. La méthode resterait praticable jusqu'à quelques dizaines de millions de lettres, la limite venant alors de la mémoire occupée par la liste.</p>
+      <p>La partie&nbsp;2 ne dépend presque plus de <var>P</var>. Pour chaque lettre du mot de passe, le chemin compte un nombre de pas qui croît comme le logarithme du nombre de chiffres de <var>P</var> (une quantité notée log&nbsp;log&nbsp;<var>P</var>) : chaque pas divise par deux le nombre de chiffres. Chaque pas demande une racine carrée entière, dont le coût dépend lui aussi du nombre de chiffres et reste négligeable ici. Le temps est donc proportionnel à <var>ℓ</var>, multiplié par un petit nombre de pas, et la mémoire est constante, en dehors du mot de passe lui-même.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Une graine d'une seule lettre</h3>
+      <p>Comme on l'a vu, l'étape 2 ne trouve alors que deux lettres là où il en faudrait trois. Sans vérification, la tranche <code>letters[1:3]</code> renverrait une seule lettre et l'algorithme continuerait avec une règle différente de celle de l'énoncé. <code>extend</code> lève une <code>ValueError</code> dans ce cas. Avec une graine d'une lettre, seule l'étape 1 est possible : un mot de passe contenu dans les deux premières lettres reste lisible.</p>
+      <h3>Un mot de passe dans la graine</h3>
+      <p>Si la graine contient déjà toutes les lettres demandées, aucune étape n'est appliquée.</p>
+      <h3>Positions invalides</h3>
+      <p>Une position de départ 0 ou négative n'a pas de sens, puisque les positions commencent à 1 ; elle conduirait de plus à une tranche Python d'indices négatifs, qui compterait depuis la fin. <code>password</code> la refuse. Une longueur nulle donne un mot de passe vide.</p>
+      <h3>Des positions très grandes</h3>
+      <p>Les entiers de Python n'ont pas de taille maximale, et <code>isqrt</code> est exacte pour tous ; <code>letter_at</code> accepte donc des positions bien plus grandes que 10<sup>14</sup>. Ce n'est pas le cas en JavaScript, dont les nombres ne représentent exactement les entiers que jusqu'à 2<sup>53</sup>, environ 9&nbsp;×&nbsp;10<sup>15</sup> : l'outil ci-dessous s'arrête à cette limite.</p>
+      <h3>Forme de l'entrée</h3>
+      <p>L'expression régulière n'accepte que des lettres minuscules dans la graine, comme dans l'exemple et dans l'entrée utilisée ici. Une graine contenant d'autres caractères ne gênerait pas l'algorithme, qui ne regarde jamais les lettres elles-mêmes : il suffirait d'élargir le motif.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre entrée. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée. Le premier résultat construit la chaîne (partie&nbsp;1), le second remonte chaque lettre jusqu'à la graine (partie&nbsp;2). En dessous, chaque lettre du mot de passe de la partie&nbsp;1 est suivie de la position de la graine dont elle provient.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Les mots de passe des deux parties, le nombre d'étapes de la partie&nbsp;1 et l'origine de chaque lettre.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Le nombre d'étapes.</strong> Utilisez <code>step_of</code> pour calculer directement, à partir de <var>P</var>, le nombre d'étapes qu'applique <code>extend</code>. Vérifiez votre formule pour toutes les valeurs de <var>P</var> jusqu'à 10&nbsp;000, y compris celles qui tombent dans la graine.</li>
+        <li><strong>Compter les pas.</strong> Mesurez la longueur du chemin de <code>letter_at</code> pour des positions tirées au hasard entre 10<sup>3</sup> et 10<sup>100</sup>. Tracez-la en fonction du nombre de chiffres de la position. La courbe ressemble-t-elle à un logarithme&nbsp;?</li>
+        <li><strong>Une racine à virgule.</strong> Remplacez <code>isqrt</code> par <code>int(math.sqrt(...))</code> dans <code>step_of</code>. À partir de quelle taille de position les résultats deviennent-ils faux&nbsp;? Trouvez une position précise qui le montre.</li>
+        <li><strong>Fréquences.</strong> Comptez combien de fois chaque lettre de <code>abcde</code> apparaît dans le premier million de lettres. Les fréquences sont-elles égales&nbsp;? Quelle position de la graine est la plus recopiée, et pourquoi&nbsp;?</li>
+        <li><strong>Sans inversion.</strong> Modifiez la règle pour que les lettres soient recopiées dans l'ordre. Que devient la formule du chemin de la figure&nbsp;2&nbsp;? La réponse de l'exemple change-t-elle&nbsp;?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day08.js"></script>
+</body>
+</html>

@@ -815,3 +815,30 @@ table.codes td.state { font-family: var(--font-ui); font-size: .78rem; }
 .stack { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-top: .5rem; font-family: var(--font-ui); font-size: .82rem; color: var(--ink-soft); }
 .stack .chip { min-width: 0; }
 .figure .scroll { overflow-x: auto; }
+
+/* --- Jour 8 : une chaîne allongée étape par étape ------------------------- */
+.word-wrap { margin: .6rem 0 .3rem; }
+svg.word { display: block; width: 100%; height: auto; margin: 0 auto; font-family: var(--font-mono); }
+svg.word .cell rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+svg.word .cell .ch { fill: var(--ink); font-size: 14px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+svg.word .cell .pos { fill: var(--ink-faint); font-size: 8px; text-anchor: middle; }
+svg.word .cell .tag { fill: var(--ink-soft); font-size: 9px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+svg.word .cell[data-p] { cursor: pointer; }
+svg.word .cell[data-p]:hover rect { stroke: var(--accent); }
+svg.word .cell.read rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+svg.word .cell.read .tag { fill: var(--accent); }
+svg.word .cell.added rect { fill: var(--hl-soft); stroke: var(--hl); stroke-width: 2; }
+svg.word .cell.added .tag { fill: var(--hl); }
+svg.word .cell.pwd rect { stroke: var(--gold); stroke-width: 3; }
+svg.word .cell.chosen rect { fill: var(--hl); stroke: var(--hl); }
+svg.word .cell.chosen .ch { fill: #fff; }
+svg.word .cell.anc rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+svg.word .cell.anc .tag { fill: var(--accent); }
+svg.word .cell.origin rect { fill: var(--gold); stroke: var(--gold); }
+svg.word .cell.origin .ch { fill: var(--accent-ink); }
+svg.word .cell.origin .tag { fill: var(--gold); }
+.legend .sw.read, .legend .sw.anc { background: var(--accent-soft); border: 2px solid var(--accent); }
+.legend .sw.added { background: var(--hl-soft); border: 2px solid var(--hl); }
+.legend .sw.pwd { background: none; border: 2px solid var(--gold); }
+.legend .sw.chosen { background: var(--hl); }
+.legend .sw.origin { background: var(--gold); }

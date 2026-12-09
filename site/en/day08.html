@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 8 · Word Pass — Advent of Code 2026</title>
+  <meta name="description" content="Growing a seed of letters step by step until a password can be read in it: a step-by-step explanation of the day 8 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="8">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 8 · December 8, 2026</p>
+    <h1>Word Pass</h1>
+    <p class="lead">A password is hidden in a long string of letters, made from a short seed by a copying rule. Following the rule until the string is long enough, then reading the requested letters, is all it takes. Most of the work lies in counting carefully: which positions each step reads, how many steps are needed, and why the string always has enough letters for the next step. We then notice that every letter of the string is a copy of an older one, so that it can be traced back to the seed. That observation solves the second part, where the password lies so far away that the string cannot be built up to it.</p>
+    <ul class="tags"><li>strings</li><li>lists</li><li>indices</li><li>simulation</li><li>sums of integers</li><li>integer square root</li><li>complexity</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="puzzle">The puzzle in brief</h2>
+      <p>The input gives three parameters: a <strong>seed</strong>, that is a short sequence of letters, the position where the password starts, and its length. The seed is extended by a series of <strong>steps</strong>, numbered 1, 2, 3… Step <var>n</var> takes the <var>n</var> letters that start at the <var>n</var>th letter of the string and copies them, <em>in reverse order</em>, to the end of the string. Once the string is long enough, the password is made of the letters found from the start position onwards, over the requested length.</p>
+      <p>Positions are counted from 1: the “60th letter” is the sixtieth from the beginning.</p>
+
+      <h2 id="example">Understanding the example</h2>
+      <p>In the example, the seed is <code>abcde</code>, and the password starts at letter 60 and has 8 letters.</p>
+      <ul>
+        <li>In step 1, we take 1 letter from position 1, <code>a</code>, and add it at the end: <code>abcdea</code>.</li>
+        <li>In step 2, we take 2 letters from position 2, <code>bc</code>, and add <code>cb</code>: <code>abcdeacb</code>.</li>
+        <li>In step 3, we take 3 letters from position 3, <code>cde</code>, and add <code>edc</code>: <code>abcdeacbedc</code>.</li>
+      </ul>
+      <p>The rule can be summed up as: <strong>step <var>n</var> reads positions <var>n</var> to 2<var>n</var>&nbsp;−&nbsp;1</strong>. For <var>n</var>&nbsp;=&nbsp;3, these are positions 3, 4 and 5. It is worth writing it in this form, because the main risk in this puzzle is an off-by-one error: reading a letter too early or too late, or reading one too many.</p>
+      <p>Figure&nbsp;1 replays the eleven steps of the example. The letters read are outlined in green, the letters added in red; the small numbers under the cells give the reading order, and show that the first letter read becomes the last one added.</p>
+
+      <figure class="figure wide" id="fig-steps">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The seed <code>abcde</code> grown step by step. Above each cell is its position, counted from 1. The checkbox outlines the eight letters of the password in gold.</figcaption>
+      </figure>
+
+      <p>Going through the figure, three things stand out.</p>
+      <ul>
+        <li>The window that is read moves forward by one cell and widens by one cell at each step. It stays near the beginning of the string, while the added letters always go to the end.</li>
+        <li>The string grows faster and faster: by 1 letter in step 1, by 11 letters in step 11.</li>
+        <li>After step 10, the string has 60 letters: it holds the first letter of the password, but not the next seven. Step 11, which brings the string to 71 letters, is needed before positions 60 to 67 can be read: <code>dceacbed</code>.</li>
+      </ul>
+
+      <h2 id="step" data-toc="One step">Writing one step</h2>
+      <p>In Python, the positions in a string or a list are numbered from 0: they are called <strong>indices</strong>. Position <var>p</var> in the puzzle is therefore index <var>p</var>&nbsp;−&nbsp;1, and positions <var>n</var> to 2<var>n</var>&nbsp;−&nbsp;1 become indices <var>n</var>&nbsp;−&nbsp;1 to 2<var>n</var>&nbsp;−&nbsp;2. A Python <strong>slice</strong>, written <code>letters[a:b]</code>, holds the elements from index <var>a</var> included to <var>b</var> excluded; the slice of letters read is thus <code>letters[n - 1 : 2 * n - 1]</code>, which does hold (2<var>n</var>&nbsp;−&nbsp;1)&nbsp;−&nbsp;(<var>n</var>&nbsp;−&nbsp;1)&nbsp;=&nbsp;<var>n</var> letters.</p>
+      <p>What remains is to reverse these letters and add them at the end:</p>
+<pre><code class="language-python">
+letters.extend(reversed(letters[step - 1 : 2 * step - 1]))
+</code></pre>
+      <p><code>reversed</code> walks through the slice from its end to its beginning, and <code>extend</code> appends each element it is given to the end of the list. The order of operations matters: the slice is a <em>copy</em> of the letters read, taken before anything is added. There is therefore no need to wonder what would happen if the window being read ran into the part being written.</p>
+
+      <h3>Why a list rather than a string?</h3>
+      <p>Python strings cannot be modified: writing <code>text = text + block</code> builds a new string and copies every letter of the old one into it. Repeated at each step, that copy grows more and more expensive. A list, on the other hand, can grow in place; it is turned into a string only once, at the end, with <code>"".join</code>. On the few thousand letters of this puzzle the difference is hardly measurable, but the list states more accurately what the algorithm does: append letters to the end of a sequence.</p>
+
+      <h2 id="how-many" data-toc="How many steps">How many steps?</h2>
+      <p>To read a password that starts at position <var>d</var> and has <var>ℓ</var> letters, the string must contain position <var>d</var>&nbsp;+&nbsp;<var>ℓ</var>&nbsp;−&nbsp;1. Let us call <var>P</var> this number of letters needed (67 in the example). The simplest approach is to keep applying steps while the string is shorter than <var>P</var>.</p>
+      <p>The outcome can also be predicted. Step <var>n</var> adds <var>n</var> letters; after <var>k</var> steps, a seed of <var>s</var> letters has become a string of</p>
+      <div class="equation">s + 1 + 2 + … + k = s + k(k + 1)/2 letters.</div>
+      <p>The sum 1&nbsp;+&nbsp;2&nbsp;+&nbsp;…&nbsp;+&nbsp;<var>k</var> equals <var>k</var>(<var>k</var>&nbsp;+&nbsp;1)/2: writing it a second time, reversed, under itself, each column adds up to <var>k</var>&nbsp;+&nbsp;1, and there are <var>k</var> columns. In the example, 5&nbsp;+&nbsp;10&nbsp;×&nbsp;11/2&nbsp;=&nbsp;60 and 5&nbsp;+&nbsp;11&nbsp;×&nbsp;12/2&nbsp;=&nbsp;71, which confirms that 11 steps are needed to reach 67 letters.</p>
+      <p>Since <var>k</var>(<var>k</var>&nbsp;+&nbsp;1)/2 is close to <var>k</var>²/2, the number of steps is of the order of √(2<var>P</var>): it grows much more slowly than the requested length. The input used to write this page asks for about 1,250 letters, which 50 steps are enough to produce.</p>
+
+      <h3>Is the string always long enough?</h3>
+      <p>Before step <var>n</var>, the string must contain position 2<var>n</var>&nbsp;−&nbsp;1, the last one read. The puzzle says nothing about this, and it is worth checking. Before step <var>n</var>, the string has <var>s</var>&nbsp;+&nbsp;(<var>n</var>&nbsp;−&nbsp;1)<var>n</var>/2 letters. The table below compares this number, for <var>s</var>&nbsp;=&nbsp;2, with position 2<var>n</var>&nbsp;−&nbsp;1:</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Step <var>n</var></th><th style="text-align:right">Letters before the step</th><th style="text-align:right">Last position read</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td class="n">2</td><td class="n">1</td></tr>
+          <tr><td>2</td><td class="n">3</td><td class="n">3</td></tr>
+          <tr><td>3</td><td class="n">5</td><td class="n">5</td></tr>
+          <tr><td>4</td><td class="n">8</td><td class="n">7</td></tr>
+          <tr><td>5</td><td class="n">12</td><td class="n">9</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>In steps 2 and 3, the string has just enough letters; after that, the length, which grows like <var>n</var>²/2, pulls further and further ahead of 2<var>n</var>&nbsp;−&nbsp;1, which only grows by 2 per step. A seed of two letters or more is therefore always enough. A one-letter seed, however, becomes <code>aa</code> in step 1, and step 2 would then read positions 2 and 3 of a string that has only two. The solution checks this condition at every step and raises an error, rather than reading a slice that is too short, which Python would silently accept.</p>
+
+      <h2 id="password" data-toc="Reading the password">Reading the password</h2>
+      <p>The function <code>extend</code> applies steps until the requested size is reached, and <code>password</code> cuts the result:</p>
+<pre><code class="language-python">
+def extend(seed, size):
+    letters = list(seed)
+    step = 0
+    while len(letters) &lt; size:
+        step += 1
+        letters.extend(reversed(letters[step - 1 : 2 * step - 1]))
+    return "".join(letters)
+
+
+def password(seed, start, length):
+    text = extend(seed, start - 1 + length)
+    return text[start - 1 : start - 1 + length]
+</code></pre>
+      <p>The same conversion from positions to indices comes back: the password occupies positions <var>d</var> to <var>d</var>&nbsp;+&nbsp;<var>ℓ</var>&nbsp;−&nbsp;1, hence indices <var>d</var>&nbsp;−&nbsp;1 included to <var>d</var>&nbsp;−&nbsp;1&nbsp;+&nbsp;<var>ℓ</var> excluded. If the seed is already long enough, the loop never runs and the password is read straight from the seed. On the example, <code>password("abcde", 60, 8)</code> returns <code>dceacbed</code>, the expected value.</p>
+
+      <h2 id="origin" data-toc="Where a letter comes from">Where does each letter come from?</h2>
+      <p>No step invents a letter: each one copies letters already present. Every added letter is thus a copy of an older letter, itself a copy of an even older one, and so on back to the seed. This path can be followed backwards by calculation.</p>
+      <p>Let <var>L</var>(<var>n</var>)&nbsp;=&nbsp;<var>s</var>&nbsp;+&nbsp;<var>n</var>(<var>n</var>&nbsp;+&nbsp;1)/2 be the length after step <var>n</var>. A position <var>p</var> past the seed was added by the smallest step <var>n</var> such that <var>L</var>(<var>n</var>)&nbsp;≥&nbsp;<var>p</var>; it is the <var>j</var>th letter added by that step, with <var>j</var>&nbsp;=&nbsp;<var>p</var>&nbsp;−&nbsp;<var>L</var>(<var>n</var>&nbsp;−&nbsp;1). Since the letters are copied in reverse, the first one added is the last one read (position 2<var>n</var>&nbsp;−&nbsp;1), the second one is the one before it, and the <var>j</var>th comes from position 2<var>n</var>&nbsp;−&nbsp;<var>j</var>.</p>
+      <p>Take position 60 in the example. <var>L</var>(9)&nbsp;=&nbsp;50 and <var>L</var>(10)&nbsp;=&nbsp;60: it was added by step 10, as its 10th letter. It is therefore a copy of position 20&nbsp;−&nbsp;10&nbsp;=&nbsp;10. That one was added by step 3 (<var>L</var>(2)&nbsp;=&nbsp;8, <var>L</var>(3)&nbsp;=&nbsp;11), as its 2nd letter: it copies position 6&nbsp;−&nbsp;2&nbsp;=&nbsp;4, which belongs to the seed. The first letter of the password is thus the <code>d</code> of <code>abcde</code>. Figure&nbsp;2 does this calculation for any position.</p>
+
+      <figure class="figure wide" id="fig-trace">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> The example string after eleven steps. Clicking a letter, or moving the slider, shows its ancestors: the letter it copies (↑1), the letter that one copies (↑2), and so on back to the seed.</figcaption>
+      </figure>
+
+      <p>The paths are very short: in the example, none has more than three copies. The reason is that the window being read stays around positions <var>n</var> to 2<var>n</var>, while step <var>n</var> writes around position <var>n</var>²/2. A letter added near position <var>p</var> therefore copies a letter near √(2<var>p</var>), much closer to the beginning. For the first part this calculation is not needed, since building the string is fast. It becomes essential in the second.</p>
+
+      <h2 id="part-2" data-toc="Part 2">Part 2: a very distant password</h2>
+      <p>The protocol has changed: 100,000,000,000,000 (10<sup>14</sup>, a hundred trillion) must be added to the start position. In the example, the password now starts at letter 100,000,000,000,060 and reads <code>edebcaac</code>.</p>
+
+      <h3>Building the string is no longer possible</h3>
+      <p>The part&nbsp;1 solution would build a list of 10<sup>14</sup> letters. Even storing a single byte per letter, far less than an element of a Python list takes, this would need 100&nbsp;terabytes of memory; and at a hundred million letters per second, building it would take more than eleven days. The eight letters must be found without producing the ones before them.</p>
+      <p>This is exactly what the path of Figure&nbsp;2 allows. To know the letter at a position, we look for the position it copies, then the one that position copies, and so on until we land in the seed. No letter is built: only position numbers are handled.</p>
+
+      <h3>Finding the step without searching for it</h3>
+      <p>In Figure&nbsp;2, the step that added a position <var>p</var> was found by trying <var>n</var>&nbsp;=&nbsp;1, 2, 3… until <var>L</var>(<var>n</var>)&nbsp;≥&nbsp;<var>p</var>. For <var>p</var>&nbsp;=&nbsp;10<sup>14</sup>, the answer is around <var>n</var>&nbsp;≈&nbsp;√(2&nbsp;×&nbsp;10<sup>14</sup>)&nbsp;≈&nbsp;14&nbsp;million: fourteen million tries for a single letter, which is feasible but slow in Python. The inequality can be solved instead.</p>
+      <p>Let <var>m</var>&nbsp;=&nbsp;<var>p</var>&nbsp;−&nbsp;<var>s</var> be the number of letters added up to and including position <var>p</var>. We want the smallest <var>n</var> such that <var>n</var>(<var>n</var>&nbsp;+&nbsp;1)/2&nbsp;≥&nbsp;<var>m</var>. The equation <var>n</var>²&nbsp;+&nbsp;<var>n</var>&nbsp;−&nbsp;2<var>m</var>&nbsp;=&nbsp;0 has the positive solution</p>
+      <div class="equation">n = (√(8m + 1) − 1) / 2.</div>
+      <p>If this value is a whole number, <var>p</var> is the last letter added by step <var>n</var>; otherwise it must be rounded up. Computing the square root with floating-point numbers (<code>math.sqrt</code>) would be risky: they carry only about sixteen significant digits, and a rounding error on a value close to a whole number would give the wrong step. Python provides <code>math.isqrt</code>, the <strong>integer square root</strong>: the largest integer whose square does not exceed the given number, computed exactly whatever its size. The value <code>(isqrt(8 * m + 1) - 1) // 2</code> is then the largest <var>n</var> such that <var>n</var>(<var>n</var>&nbsp;+&nbsp;1)/2&nbsp;≤&nbsp;<var>m</var>; one is added when the two are not equal.</p>
+<pre><code class="language-python">
+def step_of(seed_length, position):
+    m = position - seed_length
+    n = (isqrt(8 * m + 1) - 1) // 2
+    return n if n * (n + 1) // 2 == m else n + 1
+</code></pre>
+
+      <h3>Tracing back to the seed</h3>
+      <p>The rest reuses the formula behind Figure&nbsp;2: position <var>p</var> is the <var>j</var>th letter added by step <var>n</var>, with <var>j</var>&nbsp;=&nbsp;<var>p</var>&nbsp;−&nbsp;<var>L</var>(<var>n</var>&nbsp;−&nbsp;1), and it copies position 2<var>n</var>&nbsp;−&nbsp;<var>j</var>.</p>
+<pre><code class="language-python">
+def source(seed_length, position):
+    n = step_of(seed_length, position)
+    j = position - (seed_length + (n - 1) * n // 2)
+    return 2 * n - j
+
+
+def letter_at(seed, position):
+    while position &gt; len(seed):
+        position = source(len(seed), position)
+    return seed[position - 1]
+</code></pre>
+      <p>Take the first letter of the example's password, at position <var>p</var>&nbsp;=&nbsp;100,000,000,000,060. It was added by step 14,142,136, before which the string had 99,999,998,250,185 letters; it is thus the 1,749,875th letter of that step, and copies position 2&nbsp;×&nbsp;14,142,136&nbsp;−&nbsp;1,749,875&nbsp;=&nbsp;26,534,397. In a single move, we have gone from a hundred trillion to twenty-six million. Figure&nbsp;3 gives the full path of all eight letters.</p>
+
+      <figure class="figure wide" id="fig-far">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> The eight letters of the example's password in part&nbsp;2. Each row starts from the letter's position and goes back from copy to copy to a position of the seed <code>abcde</code> (in bold), which gives the letter.</figcaption>
+      </figure>
+
+      <p>As announced, each move replaces <var>p</var> with a position close to √(2<var>p</var>): 10<sup>14</sup>, then 2.7&nbsp;×&nbsp;10<sup>7</sup>, then 1.2&nbsp;×&nbsp;10<sup>4</sup>, then a few hundred, a few dozen, and the seed. Taking the square root halves the number of digits, so starting from a 15-digit number only takes a handful of moves. With the input used to write this page, no path is longer than seven positions.</p>
+
+      <h3>Generalising rather than duplicating</h3>
+      <p>The password is read letter by letter with <code>letter_at</code>:</p>
+<pre><code class="language-python">
+def part2(seed, start, length, offset=OFFSET):
+    start += offset
+    return "".join(letter_at(seed, p) for p in range(start, start + length))
+</code></pre>
+      <p>This function would solve part&nbsp;1 as well: with <code>offset=0</code>, it gives <code>dceacbed</code> again on the example, and a test checks that <code>letter_at</code> and <code>extend</code> agree on the first 5,000 letters of several seeds. We still keep <code>extend</code> for part&nbsp;1: it is the direct translation of the puzzle, and it serves as a reference against which the more indirect method of part&nbsp;2 is checked.</p>
+      <p>Finally, the condition on one-letter seeds must be carried over. <code>letter_at</code> does not go through the steps one by one and so never meets the impossible step 2; it explicitly refuses any position beyond the second when the seed has a single letter.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution as it appears in the repository, with both parts. The <code>parse</code> function reads the three lines of the input with a <strong>regular expression</strong>, a pattern that describes the expected shape of the text and extracts its parts; an input of any other shape raises an error.</p>
+      <div class="code-file">days/day08/solution.py</div>
+<!-- code:days/day08/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 8: Word Pass."""
+
+import re
+import sys
+from math import isqrt
+from pathlib import Path
+
+OFFSET = 100_000_000_000_000  # part 2: added to the password start
+INPUT = re.compile(r"Seed: ([a-z]+)\s+Password start: (\d+)\s+Password length: (\d+)\s*")
+
+
+def parse(text):
+    """Read the seed, the password start (counted from 1) and its length."""
+    m = INPUT.fullmatch(text.strip() + "\n")
+    if not m:
+        raise ValueError("expected 'Seed:', 'Password start:' and 'Password length:' lines")
+    return m[1], int(m[2]), int(m[3])
+
+
+def extend(seed, size):
+    """Apply the steps to the seed until the string holds at least `size` letters.
+
+    Step n copies the n letters that start at the n-th letter (positions n to
+    2n - 1, counted from 1, that is indices n - 1 to 2n - 2) to the end of the
+    string, in reverse order. The letters are kept in a list, to which each
+    step appends in place.
+    """
+    letters = list(seed)
+    step = 0
+    while len(letters) &lt; size:
+        step += 1
+        if len(letters) &lt; 2 * step - 1:
+            raise ValueError(f"step {step} needs {2 * step - 1} letters, the string has {len(letters)}")
+        letters.extend(reversed(letters[step - 1 : 2 * step - 1]))
+    return "".join(letters)
+
+
+def password(seed, start, length):
+    """The `length` letters that begin at letter number `start` (counted from 1)."""
+    if start &lt; 1 or length &lt; 0:
+        raise ValueError("the password must start at letter 1 or later")
+    text = extend(seed, start - 1 + length)
+    return text[start - 1 : start - 1 + length]
+
+
+def step_of(seed_length, position):
+    """The step that added the letter at `position` (counted from 1, past the seed).
+
+    After n steps the string holds seed_length + n(n + 1)/2 letters, so the
+    answer is the smallest n for which that length reaches `position`. isqrt
+    gives the largest n with n(n + 1)/2 &lt;= position - seed_length exactly, even
+    for huge positions; one more step is needed unless it lands on the position.
+    """
+    m = position - seed_length
+    n = (isqrt(8 * m + 1) - 1) // 2
+    return n if n * (n + 1) // 2 == m else n + 1
+
+
+def source(seed_length, position):
+    """The earlier position that the letter at `position` is a copy of.
+
+    Step n adds its letters after position seed_length + (n - 1)n/2. The j-th
+    letter it adds is, because of the reversal, the j-th last letter it read:
+    position 2n - j.
+    """
+    n = step_of(seed_length, position)
+    j = position - (seed_length + (n - 1) * n // 2)
+    return 2 * n - j
+
+
+def letter_at(seed, position):
+    """The letter at `position` (counted from 1), without building the string:
+    follow the copies back until they land in the seed."""
+    if position &lt; 1:
+        raise ValueError("positions start at 1")
+    if len(seed) &lt; 2 and position &gt; len(seed) + 1:
+        raise ValueError("a seed of one letter cannot go past step 1")
+    while position &gt; len(seed):
+        position = source(len(seed), position)
+    return seed[position - 1]
+
+
+def part1(seed, start, length):
+    return password(seed, start, length)
+
+
+def part2(seed, start, length, offset=OFFSET):
+    """The password now starts far beyond what could be built: trace each letter."""
+    start += offset
+    return "".join(letter_at(seed, p) for p in range(start, start + length))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day08.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    seed, start, length = parse(path.read_text())
+    print("Part 1:", part1(seed, start, length))
+    print("Part 2:", part2(seed, start, length))
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day08.txt</code>:</p>
+<pre><code>python3 days/day08/solution.py</code></pre>
+
+      <h2 id="cost">Cost of the solution</h2>
+      <p>The <strong>complexity</strong> of an algorithm describes how its running time grows with the size of its input; it is written <var>O</var>(…), keeping only the dominant term. Here the size that matters is not that of the input, which fits on three lines, but the number <var>P</var>&nbsp;=&nbsp;<var>d</var>&nbsp;+&nbsp;<var>ℓ</var>&nbsp;−&nbsp;1 of letters to produce.</p>
+      <ul>
+        <li>Each added letter is read once in the slice, then written once at the end: the total work is proportional to the number of letters produced.</li>
+        <li>The last step may overshoot <var>P</var> by at most <var>k</var> letters, where <var>k</var>, the number of steps, is of the order of √(2<var>P</var>). The final string therefore has fewer than <var>P</var>&nbsp;+&nbsp;√(2<var>P</var>)&nbsp;+&nbsp;<var>s</var> letters.</li>
+        <li>Both time and memory are thus <var>O</var>(<var>P</var>&nbsp;+&nbsp;<var>s</var>).</li>
+      </ul>
+      <p>For the input used here, this means about 1,300 letters: the answer is immediate. The method would remain practical up to a few tens of millions of letters, the limit then being the memory taken by the list.</p>
+      <p>Part&nbsp;2 hardly depends on <var>P</var> any more. For each letter of the password, the path has a number of moves that grows like the logarithm of the number of digits of <var>P</var> (a quantity written log&nbsp;log&nbsp;<var>P</var>), since each move halves the number of digits. Each move needs one integer square root, whose cost also depends on the number of digits and is negligible here. The time is therefore proportional to <var>ℓ</var>, times a small number of moves, and the memory is constant, apart from the password itself.</p>
+
+      <h2 id="edge-cases">Edge cases</h2>
+      <h3>A one-letter seed</h3>
+      <p>As we saw, step 2 then finds only two letters where three are needed. Without a check, the slice <code>letters[1:3]</code> would return a single letter and the algorithm would carry on with a rule different from the puzzle's. <code>extend</code> raises a <code>ValueError</code> in that case. With a one-letter seed only step 1 is possible: a password held in the first two letters can still be read.</p>
+      <h3>A password inside the seed</h3>
+      <p>If the seed already holds every requested letter, no step is applied.</p>
+      <h3>Invalid positions</h3>
+      <p>A start position of 0 or less makes no sense, since positions start at 1; it would moreover lead to a Python slice with negative indices, which count from the end. <code>password</code> refuses it. A length of zero gives an empty password.</p>
+      <h3>Very large positions</h3>
+      <p>Python integers have no maximum size, and <code>isqrt</code> is exact for all of them; <code>letter_at</code> therefore accepts positions far beyond 10<sup>14</sup>. This is not the case in JavaScript, whose numbers represent integers exactly only up to 2<sup>53</sup>, about 9&nbsp;×&nbsp;10<sup>15</sup>: the tool below stops at that limit.</p>
+      <h3>Shape of the input</h3>
+      <p>The regular expression only accepts lowercase letters in the seed, as in the example and in the input used here. A seed with other characters would not bother the algorithm, which never looks at the letters themselves: widening the pattern would be enough.</p>
+
+      <h2 id="try">Try it with your data</h2>
+      <p>You can paste your own input here. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere. The first result builds the string (part&nbsp;1), the second traces each letter back to the seed (part&nbsp;2). Below, each letter of the part&nbsp;1 password is followed by the seed position it comes from.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> The passwords of both parts, the number of steps in part&nbsp;1 and the origin of each letter.</figcaption>
+      </figure>
+
+      <h2 id="exercises">Going further</h2>
+      <ol>
+        <li><strong>The number of steps.</strong> Use <code>step_of</code> to compute directly, from <var>P</var>, the number of steps that <code>extend</code> applies. Check your formula for every value of <var>P</var> up to 10,000, including those that fall inside the seed.</li>
+        <li><strong>Counting moves.</strong> Measure the length of the path followed by <code>letter_at</code> for positions drawn at random between 10<sup>3</sup> and 10<sup>100</sup>. Plot it against the number of digits of the position. Does the curve look like a logarithm?</li>
+        <li><strong>A floating-point root.</strong> Replace <code>isqrt</code> with <code>int(math.sqrt(...))</code> in <code>step_of</code>. From what size of position do the results become wrong? Find a precise position that shows it.</li>
+        <li><strong>Frequencies.</strong> Count how many times each letter of <code>abcde</code> appears in the first million letters. Are the frequencies equal? Which position of the seed is copied most, and why?</li>
+        <li><strong>Without reversal.</strong> Change the rule so that letters are copied in their original order. What becomes of the path formula behind Figure&nbsp;2? Does the answer to the example change?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Day navigation"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day08.js"></script>
+</body>
+</html>

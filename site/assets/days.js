@@ -69,5 +69,14 @@ window.AOC = {
         en: "Finding a shovel from instructions that depend on one another, by spreading positions from the known locations; then finding a location that is never described by solving all the instructions as a system of linear equations.",
       },
     },
+    {
+      day: 8,
+      stars: 2,
+      title: { fr: "Le col du mot de passe", en: "Word Pass" },
+      summary: {
+        fr: "Allonger une graine de lettres par une règle de recopie jusqu'à pouvoir y lire un mot de passe ; puis lire un mot de passe situé cent mille milliards de lettres plus loin, en remontant chaque lettre de copie en copie jusqu'à la graine.",
+        en: "Growing a seed of letters by a copying rule until a password can be read in it; then reading a password a hundred trillion letters further on, by tracing each letter back from copy to copy to the seed.",
+      },
+    },
   ],
 };
