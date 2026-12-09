@@ -842,3 +842,40 @@ svg.word .cell.origin .tag { fill: var(--gold); }
 .legend .sw.pwd { background: none; border: 2px solid var(--gold); }
 .legend .sw.chosen { background: var(--hl); }
 .legend .sw.origin { background: var(--gold); }
+
+/* --- Jour 9 : une carte de traces déduites -------------------------------- */
+.pcb-wrap { margin: .8rem 0 .4rem; }
+svg.pcb { display: block; width: 100%; height: auto; margin: 0 auto; font-family: var(--font-mono); }
+svg.pcb .tile { cursor: pointer; }
+svg.pcb .tile rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+svg.pcb .tile:hover rect { stroke: var(--accent); }
+svg.pcb .tile path { stroke: var(--ink); stroke-width: 5; stroke-linecap: round; fill: none; }
+svg.pcb .tile.deduced path { stroke: var(--accent); }
+svg.pcb .tile path.stub { stroke: var(--accent); stroke-width: 4; opacity: .7; }
+svg.pcb .tile text { fill: var(--ink-soft); font-size: 10px; text-anchor: middle; }
+svg.pcb .tile circle { fill: var(--ink-faint); }
+svg.pcb .tile.wall rect { fill: var(--ink-soft); stroke: var(--ink-soft); }
+svg.pcb .tile.last rect { fill: var(--hl-soft); }
+svg.pcb .tile.chosen rect { stroke: var(--gold); stroke-width: 3; }
+.legend .sw.pcb-given { background: var(--ink); height: 4px; vertical-align: 3px; }
+.legend .sw.pcb-deduced { background: var(--accent); height: 4px; vertical-align: 3px; }
+.legend .sw.pcb-last { background: var(--hl-soft); border: 1px solid var(--line); }
+.legend .sw.pcb-chosen { background: var(--surface-2); border: 2px solid var(--gold); }
+.legend .sw.pcb-wall { background: var(--ink-soft); }
+table.why { font-size: .8rem; }
+table.why td { font-family: var(--font-ui); }
+table.why td, table.why th { text-align: center; }
+table.why td:first-child, table.why th:first-child { text-align: left; }
+table.why td.glyph { font-family: var(--font-mono); font-weight: 600; font-size: .95rem; }
+table.why tr.allow td { font-style: italic; color: var(--ink-soft); }
+table.why td.clash { color: var(--hl); font-weight: 600; text-decoration: underline; }
+pre.pcb-text { font-family: var(--font-mono); font-size: .72rem; line-height: 1.15; background: var(--code-bg); padding: .6rem .75rem; border-radius: 6px; overflow: auto; max-height: 28rem; }
+pre.pcb-text .d { color: var(--accent); font-weight: 600; }
+pre.pcb-text .u { color: var(--hl); }
+pre.pcb-text .w { color: var(--ink-faint); }
+svg.pcb circle.end { fill: none; stroke: var(--gold); stroke-width: 2.5; pointer-events: none; }
+svg.pcb path.cross { stroke: var(--hl); stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+.legend .sw.pcb-end { background: none; border: 2px solid var(--gold); border-radius: 50%; }
+.legend .sw.pcb-cross { background: none; color: var(--hl); position: relative; }
+.legend .sw.pcb-cross::before { content: "✕"; position: absolute; top: -.2rem; left: .05rem; font-weight: 700; color: var(--hl); font-size: .85rem; }
+.figure .equation .err { color: var(--hl); font-size: .85rem; }

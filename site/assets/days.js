@@ -78,5 +78,14 @@ window.AOC = {
         en: "Growing a seed of letters by a copying rule until a password can be read in it; then reading a password a hundred trillion letters further on, by tracing each letter back from copy to copy to the seed.",
       },
     },
+    {
+      day: 9,
+      stars: 2,
+      title: { fr: "Le glacier paisible", en: "Peaceful Parlor" },
+      summary: {
+        fr: "Retrouver la forme des pistes abîmées d'un circuit imprimé en retirant, case par case, les formes incompatibles avec les voisines, jusqu'à ce que plus rien ne change ; puis réparer toute la carte en une seule boucle, en interdisant de refermer une chaîne de pistes trop tôt.",
+        en: "Recovering the shape of the damaged traces of a circuit board by ruling out, tile by tile, the shapes that clash with the neighbouring tiles, until nothing changes any more; then repairing the whole board into a single loop, by forbidding any chain of traces to close too early.",
+      },
+    },
   ],
 };

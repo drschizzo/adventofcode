@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 9 · Le glacier paisible — Advent of Code 2026</title>
+  <meta name="description" content="Retrouver la forme des pistes abîmées d'un circuit imprimé en excluant les formes incompatibles avec les cases voisines : explication pas à pas de la solution du jour 9.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="9">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 9 · 9 décembre 2026</p>
+    <h1>Le glacier paisible</h1>
+    <p class="original">Titre original : « Peaceful Parlor »</p>
+    <p class="lead">La carte d'une machine à glace est abîmée : sur la plupart de ses cases, on sait qu'une piste passait, mais plus quelle forme elle avait. Une seule règle permet d'en retrouver une partie : chaque piste se relie à exactement deux de ses voisines. On part, pour chaque case, de toutes les formes imaginables, et l'on retire celles que les voisines rendent impossibles. Chaque forme retirée peut en rendre d'autres impossibles autour d'elle ; on recommence donc jusqu'à ce que plus rien ne change. Dans la seconde partie, toutes les pistes doivent former une seule boucle fermée. Une deuxième règle en découle, qui interdit de refermer une boucle trop tôt ; alternée avec la première, elle suffit à réparer toute la carte.</p>
+    <ul class="tags"><li>grilles</li><li>propagation de contraintes</li><li>ensembles</li><li>file d'attente</li><li>point fixe</li><li>parcours en profondeur</li><li>retour sur trace</li><li>complexité</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>L'entrée est une grille de caractères. Chaque case contient soit une <strong>obstruction</strong> (<code>#</code>), soit une <strong>piste</strong>. Une piste intacte a l'une des six formes <code>|</code>, <code>-</code>, <code>F</code>, <code>7</code>, <code>L</code> et <code>J</code>, qui la relient à deux de ses quatre voisines :</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Forme</th><th>Se relie</th><th style="text-align:right">Temps de base (µs)</th></tr></thead>
+        <tbody>
+          <tr><td><code>|</code></td><td>en haut et en bas</td><td class="n">2</td></tr>
+          <tr><td><code>-</code></td><td>à gauche et à droite</td><td class="n">3</td></tr>
+          <tr><td><code>F</code></td><td>en bas et à droite</td><td class="n">5</td></tr>
+          <tr><td><code>7</code></td><td>en bas et à gauche</td><td class="n">7</td></tr>
+          <tr><td><code>L</code></td><td>en haut et à droite</td><td class="n">11</td></tr>
+          <tr><td><code>J</code></td><td>en haut et à gauche</td><td class="n">13</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Une piste <strong>endommagée</strong> (<code>.</code>) a l'une de ces six formes, mais on ne sait pas laquelle. Il faut en déduire le plus grand nombre possible, en s'appuyant sur une seule règle : chaque piste se relie dans exactement deux directions, ni plus, ni moins.</p>
+      <p>On calcule ensuite le temps d'impression des pistes dont la forme est connue. Celui d'une piste est son temps de base multiplié par un <strong>facteur de position</strong>, égal à 1&nbsp;+&nbsp;<var>l</var>&nbsp;+&nbsp;1000&nbsp;<var>c</var>, où <var>l</var> est le nombre de cases qui la séparent du bord du haut et <var>c</var> le nombre de cases qui la séparent du bord gauche. Autrement dit, <var>l</var> et <var>c</var> sont ses numéros de ligne et de colonne, comptés à partir de 0. La réponse est la somme de ces temps.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>Appelons <strong>lien</strong> la connexion entre deux cases voisines. Chaque case a quatre liens possibles, vers le haut, la droite, le bas et la gauche, et une piste en utilise exactement deux. L'énoncé fixe implicitement trois propriétés des liens :</p>
+      <ul>
+        <li>aucun lien ne mène à une obstruction, ni hors de la carte ;</li>
+        <li>un lien existe des deux côtés ou d'aucun : si une piste se relie à sa voisine de droite, cette voisine se relie à elle par la gauche. C'est ce qu'utilise l'énoncé quand il déduit le <code>-</code> placé entre un <code>F</code> et un <code>7</code> : les deux voisines s'y relient, donc il se relie aux deux ;</li>
+        <li>chaque case qui n'est pas une obstruction est une piste : aucune case n'est vide.</li>
+      </ul>
+      <p>Reprenons les premières déductions de l'énoncé avec ce vocabulaire. La case en haut à gauche n'a ni lien vers le haut, ni lien vers la gauche, puisqu'elle est au bord. Il lui reste deux directions possibles, et il lui en faut deux : elle se relie en bas et à droite, c'est un <code>F</code>. La case située juste à gauche de l'obstruction du haut n'a de lien ni vers le haut ni vers la droite ; c'est un <code>7</code>. Entre les deux, la case du milieu reçoit un lien de chaque côté, qui suffisent à faire ses deux liens : c'est un <code>-</code>.</p>
+      <p>La figure&nbsp;1 poursuit ce raisonnement sur toute la carte. Le bouton <em>Changement suivant</em> avance jusqu'à la prochaine case dont on peut exclure au moins une forme. Les petites lettres d'une case indiquent les formes qui y restent possibles, et un point qu'aucune n'est encore exclue ; un trait court indique une direction déjà certaine, commune à toutes ces formes. Un clic sur une case affiche, sous la carte, le détail des formes que ses voisines autorisent.</p>
+
+      <figure class="figure wide" id="fig-board">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> La déduction appliquée aux trois cartes de l'énoncé. En noir les pistes intactes, en vert les pistes déduites. Le tableau donne, pour la case choisie, ce que permet chaque voisine et, pour chaque forme, si elle respecte ces conditions ; une condition non respectée est soulignée en rouge.</figcaption>
+      </figure>
+
+      <p>En parcourant l'exemple, on peut faire trois observations.</p>
+      <ul>
+        <li>Les déductions partent des bords et des obstructions, où certains liens sont interdits d'emblée, puis gagnent l'intérieur de proche en proche.</li>
+        <li>Une case peut perdre des formes sans que sa forme devienne certaine. Ces exclusions partielles comptent : la case (ligne 1, colonne 1), par exemple, passe de six formes à trois, puis à deux. Chaque forme retirée réduit les liens que la case peut offrir à ses voisines, qui peuvent perdre des formes à leur tour.</li>
+        <li>La déduction s'arrête avant d'avoir tout trouvé. Sur la première carte, 13 des 30 pistes endommagées sont déduites et 17 restent indéterminées ; le temps d'impression des 17 pistes connues (4 intactes et 13 déduites) est de 290&nbsp;521&nbsp;µs, la valeur annoncée.</li>
+      </ul>
+
+      <h2 id="ensembles" data-toc="Des ensembles de formes">Des ensembles de formes possibles</h2>
+      <p>Pour programmer ce raisonnement, il faut d'abord représenter ce que l'on sait d'une case. On l'écrit comme l'<strong>ensemble</strong> des formes qui y restent possibles. En Python, un ensemble (<code>set</code>) est une collection sans ordre et sans doublon, dans laquelle on peut tester rapidement si un élément est présent. Une piste intacte a un ensemble d'un seul élément ; une piste endommagée commence avec les six formes. Les obstructions n'ont pas d'ensemble : elles ne figurent tout simplement pas dans le dictionnaire, indexé par les coordonnées (ligne, colonne).</p>
+<pre><code class="language-python">
+SHAPES = {"|": "NS", "-": "EW", "F": "ES", "7": "SW", "L": "NE", "J": "NW"}
+
+def candidates(board):
+    options = {}
+    for r, row in enumerate(board):
+        for c, tile in enumerate(row):
+            if tile == DAMAGED:
+                options[r, c] = set(SHAPES)
+            elif tile in SHAPES:
+                options[r, c] = {tile}
+    return options
+</code></pre>
+      <p>Chaque forme est décrite par les directions de ses deux liens, notées par leurs initiales anglaises : <code>N</code> (nord, en haut), <code>E</code> (est, à droite), <code>S</code> (sud, en bas) et <code>W</code> (ouest, à gauche). Avec cette représentation, déduire, c'est <em>retirer</em> des formes des ensembles. On ne choisit jamais une forme : on élimine celles qui sont impossibles, et une forme est connue quand il n'en reste qu'une.</p>
+
+      <h2 id="voisins" data-toc="Quand une forme est impossible">Quand une forme est-elle impossible&nbsp;?</h2>
+      <p>Considérons une case et l'une de ses directions, par exemple la droite. D'après la règle de réciprocité, le lien vers la droite existe exactement quand la voisine de droite se relie vers la gauche. Selon les formes encore possibles pour cette voisine, trois situations se présentent :</p>
+      <ul>
+        <li>toutes ses formes se relient vers la gauche : le lien existe forcément ;</li>
+        <li>aucune ne s'y relie, ou la voisine est une obstruction, ou la case est au bord : le lien n'existe pas ;</li>
+        <li>certaines s'y relient et d'autres non : on ne sait pas encore.</li>
+      </ul>
+      <p>On peut résumer ces trois cas par l'ensemble des valeurs possibles du lien : <code>{True}</code>, <code>{False}</code> ou <code>{True, False}</code>. C'est ce que calcule <code>link_states</code> :</p>
+<pre><code class="language-python">
+def link_states(options, cell, direction):
+    dr, dc = MOVES[direction]
+    neighbour = options.get((cell[0] + dr, cell[1] + dc))
+    if neighbour is None:  # obstruction or outside the board
+        return {False}
+    return {OPPOSITE[direction] in SHAPES[shape] for shape in neighbour}
+</code></pre>
+      <p>La méthode <code>get</code> d'un dictionnaire renvoie <code>None</code> quand la clé est absente. Cela couvre d'un seul coup les obstructions et les cases hors de la carte, qui ne figurent ni l'une ni l'autre dans <code>options</code> : on n'a pas besoin de tester séparément les bords.</p>
+      <p>Une forme est alors possible si, dans chacune des quatre directions, ce qu'elle demande fait partie de ce que permet la voisine : un lien là où elle se relie, pas de lien ailleurs.</p>
+<pre><code class="language-python">
+def fits(options, cell, shape):
+    return all((d in SHAPES[shape]) in link_states(options, cell, d) for d in MOVES)
+</code></pre>
+      <p>Il est important de vérifier aussi les directions où la forme <em>ne</em> se relie <em>pas</em>. C'est ce qui fixe la case (0,&nbsp;1) de l'exemple : sa voisine de droite, un <code>7</code>, s'y relie, donc le lien existe ; la forme <code>7</code>, qui ne se relie pas vers la droite, ne peut pas l'accepter et elle est exclue. Il ne reste que <code>-</code>.</p>
+
+      <h2 id="point-fixe" data-toc="Jusqu'à ce que rien ne change">Recommencer jusqu'à ce que rien ne change</h2>
+      <p>Vérifier chaque case une fois ne suffit pas. Quand une case perd une forme, ses voisines peuvent à leur tour perdre des formes qui étaient possibles juste avant ; dans l'exemple, le <code>7</code> de la case (0,&nbsp;2) fixe ensuite le <code>-</code> de la case (0,&nbsp;1), vérifiée plus tôt. L'idée la plus simple est donc de parcourir toute la carte, encore et encore, tant qu'un parcours a retiré au moins une forme.</p>
+      <p>Cette répétition s'arrête forcément. Chaque parcours qui ne s'arrête pas retire au moins une forme, et il n'y a qu'un nombre fini de formes à retirer : au plus cinq par case. L'état final, celui qu'aucune vérification ne modifie plus, est un <strong>point fixe</strong> de la déduction.</p>
+
+      <h3>Ne revérifier que ce qui a pu changer</h3>
+      <p>Sur l'entrée utilisée pour écrire cette page, une grille de 140&nbsp;×&nbsp;140 cases, le parcours complet doit être répété 13 fois. La plupart des vérifications ne changent rien : seules les cases dont une voisine vient de perdre une forme peuvent être affectées, puisque <code>fits</code> ne regarde que les quatre voisines.</p>
+      <p>On garde donc une <strong>file d'attente</strong> des cases à vérifier : une liste où l'on ajoute à la fin et où l'on retire au début, si bien que les cases sont traitées dans leur ordre d'arrivée. Quand une case perd une forme, on y ajoute ses voisines, sauf celles qui y sont déjà. Le module <code>collections</code> fournit <code>deque</code>, une liste dont les deux extrémités se modifient en temps constant ; l'ensemble <code>queued</code> permet de savoir en temps constant si une case est déjà en attente.</p>
+<pre><code class="language-python">
+def propagate(options, queue):
+    queue = deque(queue)
+    queued = set(queue)
+    while queue:
+        cell = queue.popleft()
+        queued.discard(cell)
+        kept = {shape for shape in options[cell] if fits(options, cell, shape)}
+        if kept == options[cell]:
+            continue
+        options[cell] = kept
+        for neighbour in neighbours(options, cell):
+            if neighbour not in queued:
+                queue.append(neighbour)
+                queued.add(neighbour)
+    return options
+
+
+def deduce(board):
+    options = candidates(board)
+    return propagate(options, options)
+</code></pre>
+      <p><code>propagate</code> reçoit les cases à vérifier au départ ; pour la partie&nbsp;1, ce sont toutes les pistes (parcourir un dictionnaire donne ses clés). La fonction <code>neighbours</code> énumère les pistes voisines d'une case. Séparer ainsi la propagation de son point de départ servira dans la partie&nbsp;2.</p>
+      <p>Sur la même entrée, il ne faut plus que 53&nbsp;391 vérifications, au lieu de 13&nbsp;×&nbsp;19&nbsp;000&nbsp;=&nbsp;247&nbsp;000 pour les parcours complets. Le compteur de la figure&nbsp;1 montre la même chose à petite échelle : 81 vérifications pour les 34 pistes de la première carte.</p>
+
+      <h3>L'ordre des vérifications importe-t-il&nbsp;?</h3>
+      <p>La file traite les cases dans un ordre particulier, et l'on peut se demander si un autre ordre aboutirait à d'autres formes. Ce n'est pas le cas. Les ensembles ne font que rétrécir ; or, si une forme est impossible avec certains ensembles voisins, elle le reste avec des ensembles plus petits, puisque ceux-ci permettent moins de liens. Une forme retirée l'aurait donc été tôt ou tard, quel que soit l'ordre, et aucune forme n'est retirée à tort. Tous les ordres aboutissent au même point fixe : le plus grand état dans lequel chaque forme restante est compatible avec ses voisines. Cette technique, qui consiste à retirer des valeurs incompatibles jusqu'à stabilité, est appelée <strong>propagation de contraintes</strong>.</p>
+
+      <h2 id="limites-deduction" data-toc="Ce qui reste indéterminé">Ce que la déduction ne tranche pas</h2>
+      <p>À la fin, une case endommagée peut garder plusieurs formes. Sur l'entrée utilisée ici, 11&nbsp;315 des 13&nbsp;216 pistes endommagées sont déterminées ; il en reste 1&nbsp;306 avec deux formes possibles, 528 avec trois et 67 avec les six. Aucune ne garde quatre ou cinq formes, et ce n'est pas un hasard.</p>
+      <p>Au point fixe, chacune des quatre directions d'une case est soit sûre (lien certain), soit interdite, soit indécise. L'ensemble des formes restantes est exactement celui des paires de directions qui contiennent toutes les directions sûres et aucune interdite. On peut donc compter :</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Directions sûres</th><th>Directions indécises</th><th style="text-align:right">Formes possibles</th></tr></thead>
+        <tbody>
+          <tr><td>0</td><td>4</td><td class="n">6</td></tr>
+          <tr><td>0</td><td>3</td><td class="n">3</td></tr>
+          <tr><td>1</td><td>3</td><td class="n">3</td></tr>
+          <tr><td>1</td><td>2</td><td class="n">2</td></tr>
+          <tr><td>0</td><td>2</td><td class="n">1</td></tr>
+          <tr><td>1</td><td>1</td><td class="n">1</td></tr>
+          <tr><td>2</td><td>0, 1 ou 2</td><td class="n">1</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Avec <var>s</var> directions sûres et <var>i</var> indécises, il faut choisir parmi les indécises les 2&nbsp;−&nbsp;<var>s</var> liens manquants. Les combinaisons absentes du tableau (plus de deux directions sûres, ou pas assez de directions disponibles) ne laissent aucune forme : la carte serait contradictoire. Le nombre de formes restantes vaut donc 1, 2, 3 ou 6, jamais 4 ni 5.</p>
+      <p>Il faut enfin signaler une limite de la méthode. Elle est <em>locale</em> : chaque case n'est confrontée qu'à ses voisines immédiates. Un raisonnement plus global, qui examinerait par exemple si une forme mène à une contradiction plusieurs cases plus loin, pourrait trancher quelques cases supplémentaires. Les valeurs données par l'énoncé pour les trois cartes d'exemple sont celles de la déduction locale, et c'est donc elle qu'il faut appliquer. La partie&nbsp;2 ajoutera justement une information globale.</p>
+
+      <h2 id="impression" data-toc="Le temps d'impression">Le temps d'impression</h2>
+      <p>Il reste à additionner les temps d'impression des pistes connues, intactes ou déduites. La carte de 3&nbsp;×&nbsp;3 de l'énoncé, entièrement intacte, permet de vérifier le facteur de position :</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Forme</th><th style="text-align:right">Ligne <var>l</var></th><th style="text-align:right">Colonne <var>c</var></th><th style="text-align:right">Facteur 1 + <var>l</var> + 1000 <var>c</var></th><th style="text-align:right">Temps (µs)</th></tr></thead>
+        <tbody>
+          <tr><td><code>F</code></td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">5</td></tr>
+          <tr><td><code>-</code></td><td class="n">0</td><td class="n">1</td><td class="n">1001</td><td class="n">3 003</td></tr>
+          <tr><td><code>7</code></td><td class="n">0</td><td class="n">2</td><td class="n">2001</td><td class="n">14 007</td></tr>
+          <tr><td><code>|</code></td><td class="n">1</td><td class="n">0</td><td class="n">2</td><td class="n">4</td></tr>
+          <tr><td><code>|</code></td><td class="n">1</td><td class="n">2</td><td class="n">2002</td><td class="n">4 004</td></tr>
+          <tr><td><code>L</code></td><td class="n">2</td><td class="n">0</td><td class="n">3</td><td class="n">33</td></tr>
+          <tr><td><code>-</code></td><td class="n">2</td><td class="n">1</td><td class="n">1003</td><td class="n">3 009</td></tr>
+          <tr><td><code>J</code></td><td class="n">2</td><td class="n">2</td><td class="n">2003</td><td class="n">26 039</td></tr>
+          <tr><td colspan="4">Total</td><td class="n"><b>50 104</b></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>La colonne compte mille fois plus que la ligne : c'est l'inverse de la convention habituelle, qui place d'abord la ligne. Il est facile de les intervertir ; le test sur cette petite carte détecterait l'erreur, puisque le <code>-</code> du haut coûterait alors 3&nbsp;×&nbsp;2&nbsp;=&nbsp;6&nbsp;µs au lieu de 3&nbsp;003.</p>
+<pre><code class="language-python">
+def known_shapes(options):
+    return {cell: next(iter(shapes)) for cell, shapes in options.items() if len(shapes) == 1}
+
+
+def print_time(shapes):
+    return sum(PRINT_TIME[shape] * (1 + r + 1000 * c) for (r, c), shape in shapes.items())
+</code></pre>
+      <p><code>next(iter(shapes))</code> extrait l'unique élément d'un ensemble : <code>iter</code> crée un parcours de l'ensemble et <code>next</code> en donne le premier élément. Seules les pistes dont l'ensemble ne contient qu'une forme sont comptées ; les obstructions et les pistes indéterminées ne coûtent rien.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : une seule boucle</h2>
+      <p>L'autre face de la carte impose une contrainte supplémentaire : toutes les pistes doivent former <strong>une seule boucle fermée</strong>. Il faut maintenant trouver la forme de <em>chaque</em> piste endommagée, et la réponse est le temps d'impression de la carte entière. Il vaut 662&nbsp;985&nbsp;µs pour la première carte d'exemple et 2&nbsp;663&nbsp;193&nbsp;µs pour la troisième.</p>
+
+      <h3>Ce que la règle locale ne voit pas</h3>
+      <p>Puisque chaque piste a exactement deux liens, une carte entièrement réparée se décompose toujours en circuits fermés : en suivant les liens à partir d'une piste, on finit par y revenir. Mais rien, dans la règle de la partie&nbsp;1, n'empêche qu'il y ait plusieurs circuits. Un carré de quatre cases <code>F7</code> / <code>LJ</code> est une boucle parfaitement valable localement ; s'il reste d'autres pistes sur la carte, il est désormais interdit. Cette information est <em>globale</em> : elle porte sur la forme d'ensemble des liens, et aucune case ne peut la vérifier en regardant seulement ses voisines.</p>
+
+      <h3>Des chaînes de liens sûrs</h3>
+      <p>Pour l'exploiter, on regarde les liens que l'on connaît déjà. Appelons <strong>lien sûr</strong> une direction commune à toutes les formes restantes d'une case : ce sont les traits courts de la figure&nbsp;1. Une case peut avoir un lien sûr sans que sa forme soit connue ; après la partie&nbsp;1, la case (1,&nbsp;1) de l'exemple hésite entre <code>-</code> et <code>7</code>, mais elle se relie à coup sûr vers la gauche.</p>
+      <p>Les liens sûrs regroupent les pistes en <strong>chaînes</strong>. Comme une piste a au plus deux liens, chaque groupe est soit une chaîne ouverte, dont les deux <strong>extrémités</strong> attendent encore un lien, soit une boucle déjà fermée. Une piste sans aucun lien sûr forme une chaîne à elle seule, dont elle est les deux extrémités.</p>
+      <p>Pour trouver ces groupes, <code>chains</code> effectue un <strong>parcours en profondeur</strong> : on part d'une piste pas encore visitée, on la place sur une pile, puis, tant que la pile n'est pas vide, on en retire une piste et l'on y ajoute ses voisines reliées par un lien sûr qui n'ont pas encore été vues. Chaque piste à qui il manque un ou deux liens est notée comme extrémité, une fois par lien manquant.</p>
+
+      <h3>La règle : ne pas refermer une chaîne</h3>
+      <p>Supposons que les deux extrémités d'une chaîne soient voisines. Si elles se reliaient l'une à l'autre, la chaîne se refermerait en boucle. Sauf si cette chaîne contient déjà toutes les pistes de la carte, la boucle obtenue en laisserait d'autres à l'écart : ce lien est donc interdit, et l'on retire aux deux extrémités les formes qui l'utiliseraient.</p>
+      <p>Sur la première carte, une chaîne de six pistes part de la case (1,&nbsp;1), passe par le <code>L</code> de gauche, le <code>F</code>, le <code>-</code> et le <code>7</code> du haut, et redescend jusqu'à la case (1,&nbsp;2). Ces deux extrémités sont voisines. La case (1,&nbsp;1) perd donc le <code>-</code>, qui la relierait vers la droite, et devient un <code>7</code> ; la case (1,&nbsp;2) perd le <code>J</code>, qui la relierait vers la gauche.</p>
+<pre><code class="language-python">
+def forbid_small_loops(options):
+    changed = []
+    for group, ends in chains(options):
+        if len(group) == len(options):
+            break  # one chain through every trace: closing it is the answer
+        if not ends:
+            raise Contradiction(f"a loop of {len(group)} traces closes without the others")
+        a, b = ends
+        for d, (dr, dc) in MOVES.items():
+            if (a[0] + dr, a[1] + dc) == b:
+                for cell, direction in ((a, d), (b, OPPOSITE[d])):
+                    kept = {shape for shape in options[cell] if direction not in SHAPES[shape]}
+                    if not kept:
+                        raise Contradiction(...)
+                    if kept != options[cell]:
+                        options[cell] = kept
+                        changed.append(cell)
+    return changed
+</code></pre>
+      <p>La même fonction détecte une boucle déjà fermée (un groupe sans extrémité) qui ne contiendrait pas toutes les pistes : la carte serait alors impossible à réparer. <code>Contradiction</code> est une sorte de <code>ValueError</code> définie pour l'occasion, ce qui permettra de distinguer ce cas des autres erreurs.</p>
+
+      <h3>Alterner les deux règles</h3>
+      <p>Les formes retirées par la règle de la boucle sont de nouvelles informations locales : elles permettent à la propagation de la partie&nbsp;1 de reprendre, à partir des cases modifiées et de leurs voisines. La propagation crée de nouveaux liens sûrs, donc des chaînes plus longues, dont les extrémités peuvent à leur tour être voisines. On alterne donc les deux règles jusqu'à ce que la seconde ne retire plus rien :</p>
+<pre><code class="language-python">
+def tighten(options, queue):
+    while True:
+        propagate(options, queue)
+        changed = forbid_small_loops(options)
+        if not changed:
+            return options
+        queue = changed + [n for cell in changed for n in neighbours(options, cell)]
+</code></pre>
+      <p>La figure&nbsp;2 montre ces tours sur les cartes de l'exemple. Sur la première, cinq liens sont interdits dès le premier tour, et la propagation qui suit fixe toutes les formes restantes. Sur l'entrée utilisée pour écrire cette page, la partie&nbsp;1 laissait 1&nbsp;901 pistes indéterminées, réparties en 811 chaînes de plus d'une piste, dont la plus longue en comptait 326 ; sept tours suffisent pour déterminer toutes les formes, et la boucle obtenue passe par les 19&nbsp;000 pistes.</p>
+
+      <figure class="figure wide" id="fig-loop">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> La partie&nbsp;2, en partant de l'état final de la partie&nbsp;1. Chaque clic applique alternativement la règle de la boucle (les liens interdits sont marqués d'une croix rouge, les cases modifiées sont surlignées) puis la propagation de la partie&nbsp;1. Les cercles dorés désignent les extrémités des chaînes de liens sûrs.</figcaption>
+      </figure>
+
+      <h3>Si les règles ne suffisent pas</h3>
+      <p>Rien ne garantit que les deux règles aboutissent toujours. Sur une carte vierge de 4&nbsp;×&nbsp;4 cases, elles fixent les quatre coins et s'arrêtent : il existe plusieurs boucles passant par les seize cases, et aucune règle ne peut choisir entre elles. Pour que la solution reste correcte sur toute carte, <code>solve</code> ajoute une <strong>recherche avec retour sur trace</strong> (<em>backtracking</em>). Quand les règles sont bloquées, on choisit la piste indéterminée qui a le moins de formes possibles, et l'on essaie chacune d'elles : sur une copie de l'état, on fixe la forme et l'on relance les deux règles. Si une contradiction apparaît, on abandonne la copie et l'on passe à la forme suivante.</p>
+<pre><code class="language-python">
+def solve(options, queue):
+    tighten(options, queue)
+    undecided = [cell for cell, shapes in options.items() if len(shapes) &gt; 1]
+    if not undecided:
+        return options
+    cell = min(undecided, key=lambda c: len(options[c]))
+    for shape in sorted(options[cell]):
+        trial = {c: set(shapes) for c, shapes in options.items()}
+        trial[cell] = {shape}
+        try:
+            return solve(trial, [cell, *neighbours(trial, cell)])
+        except Contradiction:
+            pass
+    raise Contradiction(...)
+</code></pre>
+      <p>Comme la règle de la boucle refuse toute boucle fermée qui ne contient pas toutes les pistes, un état où toutes les formes sont connues forme nécessairement une boucle unique. Si plusieurs réparations étaient possibles, la recherche renverrait la première trouvée ; l'énoncé laisse entendre qu'il n'y en a qu'une. Sur les cartes de l'exemple et sur l'entrée utilisée ici, la recherche n'est jamais nécessaire : les deux règles suffisent, sans une seule supposition. Elle ne sert que de filet de sécurité, et un test sur la carte vierge de 4&nbsp;×&nbsp;4 vérifie qu'elle fonctionne.</p>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>La partie&nbsp;2 réutilise sans les modifier toutes les fonctions de la partie&nbsp;1 : <code>candidates</code>, <code>fits</code>, <code>propagate</code>, <code>known_shapes</code> et <code>print_time</code>. Elle ajoute une seconde règle et une recherche autour de la propagation. C'est ce qui a motivé la séparation entre <code>propagate</code>, qui part de n'importe quelle liste de cases, et <code>deduce</code>, qui la lance sur toutes les pistes : la partie&nbsp;2 relance la propagation sur quelques cases seulement, après chaque application de la règle de la boucle ou chaque supposition.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties. La fonction <code>parse</code> vérifie que la carte est un rectangle et ne contient que des caractères connus ; <code>render</code> réécrit la carte avec les formes déduites, ce qui permet aux tests de la comparer aux cartes complétées de l'énoncé.</p>
+      <div class="code-file">days/day09/solution.py</div>
+<!-- code:days/day09/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 9: Peaceful Parlor."""
+
+import sys
+from collections import deque
+from pathlib import Path
+
+# The directions each trace connects to: North, East, South, West.
+SHAPES = {"|": "NS", "-": "EW", "F": "ES", "7": "SW", "L": "NE", "J": "NW"}
+PRINT_TIME = {"|": 2, "-": 3, "F": 5, "7": 7, "L": 11, "J": 13}
+MOVES = {"N": (-1, 0), "E": (0, 1), "S": (1, 0), "W": (0, -1)}
+OPPOSITE = {"N": "S", "E": "W", "S": "N", "W": "E"}
+DAMAGED, OBSTRUCTION = ".", "#"
+
+
+def parse(text):
+    """The board as a list of rows, all of the same width."""
+    rows = text.split()
+    if not rows or any(len(row) != len(rows[0]) for row in rows):
+        raise ValueError("the board must be a non-empty rectangle")
+    allowed = set(SHAPES) | {DAMAGED, OBSTRUCTION}
+    for r, row in enumerate(rows):
+        for c, tile in enumerate(row):
+            if tile not in allowed:
+                raise ValueError(f"unknown tile {tile!r} at row {r}, column {c}")
+    return rows
+
+
+def candidates(board):
+    """For every trace, the set of shapes it may still have.
+
+    A known trace has one shape, a damaged trace may have any of the six.
+    Obstructions are left out: no trace can connect to them, nor to the
+    outside of the board.
+    """
+    options = {}
+    for r, row in enumerate(board):
+        for c, tile in enumerate(row):
+            if tile == DAMAGED:
+                options[r, c] = set(SHAPES)
+            elif tile in SHAPES:
+                options[r, c] = {tile}
+    return options
+
+
+def link_states(options, cell, direction):
+    """Whether the link from `cell` towards `direction` may exist, seen from the
+    other side: {True}, {False} or {True, False}.
+
+    Links go both ways, so a neighbour links back to `cell` exactly when one of
+    its shapes points in the opposite direction.
+    """
+    dr, dc = MOVES[direction]
+    neighbour = options.get((cell[0] + dr, cell[1] + dc))
+    if neighbour is None:  # obstruction or outside the board
+        return {False}
+    return {OPPOSITE[direction] in SHAPES[shape] for shape in neighbour}
+
+
+def fits(options, cell, shape):
+    """A shape fits if, in every direction, its neighbour allows it to link
+    there when the shape points there, and not to link otherwise."""
+    return all((d in SHAPES[shape]) in link_states(options, cell, d) for d in MOVES)
+
+
+class Contradiction(ValueError):
+    """No shape is left for some trace: the board cannot be repaired."""
+
+
+def propagate(options, queue):
+    """Remove every shape that cannot fit, until nothing changes.
+
+    Removing a shape from a cell can only affect its four neighbours, so a
+    queue holds the cells left to check: at first the cells given, later only
+    the neighbours of a cell that lost a shape. `options` is changed in place.
+    """
+    queue = deque(queue)
+    queued = set(queue)
+    while queue:
+        cell = queue.popleft()
+        queued.discard(cell)
+        kept = {shape for shape in options[cell] if fits(options, cell, shape)}
+        if kept == options[cell]:
+            continue
+        if not kept:
+            raise Contradiction(f"no shape fits the trace at row {cell[0]}, column {cell[1]}")
+        options[cell] = kept
+        for neighbour in neighbours(options, cell):
+            if neighbour not in queued:
+                queue.append(neighbour)
+                queued.add(neighbour)
+    return options
+
+
+def neighbours(options, cell):
+    """The traces next to `cell`."""
+    for dr, dc in MOVES.values():
+        neighbour = (cell[0] + dr, cell[1] + dc)
+        if neighbour in options:
+            yield neighbour
+
+
+def deduce(board):
+    """Part 1: every shape that the neighbours rule out, and nothing more."""
+    options = candidates(board)
+    return propagate(options, options)
+
+
+def sure_links(options, cell):
+    """The directions that every remaining shape of `cell` connects to."""
+    return [d for d in MOVES if all(d in SHAPES[shape] for shape in options[cell])]
+
+
+def chains(options):
+    """The groups of traces joined by sure links, each with its open ends.
+
+    Since a trace has at most two links, a group is either a chain, with two
+    ends that still miss a link (a lone trace is its own two ends), or a
+    closed loop, with no end.
+    """
+    seen = set()
+    for start in options:
+        if start in seen:
+            continue
+        seen.add(start)
+        group, stack, ends = [start], [start], []
+        while stack:
+            cell = stack.pop()
+            links = sure_links(options, cell)
+            ends += [cell] * (2 - len(links))
+            for d in links:
+                dr, dc = MOVES[d]
+                nxt = (cell[0] + dr, cell[1] + dc)
+                if nxt not in seen:
+                    seen.add(nxt)
+                    group.append(nxt)
+                    stack.append(nxt)
+        yield group, ends
+
+
+def forbid_small_loops(options):
+    """Part 2: the traces form one loop, so no smaller loop may close.
+
+    When the two ends of a chain are neighbours, linking them would close a
+    loop; unless that chain already holds every trace, the link is ruled out
+    on both sides. Returns the cells that lost shapes.
+    """
+    changed = []
+    for group, ends in chains(options):
+        if len(group) == len(options):
+            break  # one chain through every trace: closing it is the answer
+        if not ends:
+            raise Contradiction(f"a loop of {len(group)} traces closes without the others")
+        a, b = ends
+        for d, (dr, dc) in MOVES.items():
+            if (a[0] + dr, a[1] + dc) == b:
+                for cell, direction in ((a, d), (b, OPPOSITE[d])):
+                    kept = {shape for shape in options[cell] if direction not in SHAPES[shape]}
+                    if not kept:
+                        raise Contradiction(f"the trace at row {cell[0]}, column {cell[1]} must close a loop")
+                    if kept != options[cell]:
+                        options[cell] = kept
+                        changed.append(cell)
+    return changed
+
+
+def repair(board):
+    """Part 2: the shapes that join every trace into a single closed loop."""
+    options = candidates(board)
+    return solve(options, list(options))
+
+
+def tighten(options, queue):
+    """Apply both rules in turn until neither removes anything."""
+    while True:
+        propagate(options, queue)
+        changed = forbid_small_loops(options)
+        if not changed:
+            return options
+        queue = changed + [n for cell in changed for n in neighbours(options, cell)]
+
+
+def solve(options, queue):
+    """Tighten; if some shapes are still open, try each shape of the most
+    constrained trace in turn, and undo the attempt if it leads to a
+    contradiction (backtracking)."""
+    tighten(options, queue)
+    undecided = [cell for cell, shapes in options.items() if len(shapes) &gt; 1]
+    if not undecided:
+        return options
+    cell = min(undecided, key=lambda c: len(options[c]))
+    for shape in sorted(options[cell]):
+        trial = {c: set(shapes) for c, shapes in options.items()}
+        trial[cell] = {shape}
+        try:
+            return solve(trial, [cell, *neighbours(trial, cell)])
+        except Contradiction:
+            pass
+    raise Contradiction(f"no shape of the trace at row {cell[0]}, column {cell[1]} leads to a single loop")
+
+
+def known_shapes(options):
+    """The cells whose shape is certain, with that shape."""
+    return {cell: next(iter(shapes)) for cell, shapes in options.items() if len(shapes) == 1}
+
+
+def render(board, options):
+    """The board with every deduced shape written in place."""
+    known = known_shapes(options)
+    return [
+        "".join(known.get((r, c), tile) for c, tile in enumerate(row))
+        for r, row in enumerate(board)
+    ]
+
+
+def print_time(shapes):
+    """Base print time times the position factor 1 + row + 1000 * column."""
+    return sum(PRINT_TIME[shape] * (1 + r + 1000 * c) for (r, c), shape in shapes.items())
+
+
+def part1(board):
+    return print_time(known_shapes(deduce(board)))
+
+
+def part2(board):
+    return print_time(known_shapes(repair(board)))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day09.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    board = parse(path.read_text())
+    print("Part 1:", part1(board))
+    print("Part 2:", part2(board))
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day09.txt</code> :</p>
+<pre><code>python3 days/day09/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>La <strong>complexité</strong> d'un algorithme décrit comment son temps de calcul croît avec la taille de l'entrée ; on la note <var>O</var>(…) en ne gardant que le terme qui domine. Notons <var>N</var> le nombre de cases de la carte.</p>
+      <ul>
+        <li>Une vérification examine au plus six formes, dans quatre directions, face à au plus six formes voisines : son coût est borné par une constante.</li>
+        <li>Une case entre dans la file une première fois au départ, puis seulement quand une voisine perd une forme. Chaque case peut perdre au plus cinq formes, et chaque perte place au plus quatre voisines dans la file. Le nombre total de vérifications est donc inférieur à <var>N</var>&nbsp;+&nbsp;4&nbsp;×&nbsp;5&nbsp;×&nbsp;<var>N</var>&nbsp;=&nbsp;21&nbsp;<var>N</var>.</li>
+        <li>Le temps est donc en <var>O</var>(<var>N</var>), comme la mémoire, occupée par un ensemble de formes par case.</li>
+      </ul>
+      <p>La borne de 21 vérifications par case est très pessimiste : sur l'entrée utilisée ici, on en compte moins de trois par piste en moyenne (53&nbsp;391 pour 19&nbsp;000 pistes), et le calcul prend environ un dixième de seconde. Les parcours complets de la première version coûtaient, eux, un nombre de parcours multiplié par <var>N</var> ; ce nombre de parcours peut croître avec la taille de la carte, quand une déduction doit traverser la grille à contre-courant de l'ordre de lecture.</p>
+      <p>Pour la partie&nbsp;2, chaque tour recherche les chaînes en visitant chaque piste une fois, en <var>O</var>(<var>N</var>). La propagation, elle, reste en <var>O</var>(<var>N</var>) sur l'ensemble des tours, car les ensembles ne font que rétrécir et chaque case ne peut toujours perdre que cinq formes. Avec <var>T</var> tours, le coût est donc en <var>O</var>(<var>T</var>&nbsp;×&nbsp;<var>N</var>) ; sept tours et environ un tiers de seconde suffisent pour l'entrée utilisée ici. La recherche, si elle devenait nécessaire, pourrait en revanche coûter beaucoup plus : dans le pire cas, le nombre de suppositions croît exponentiellement avec le nombre de pistes indéterminées, et chaque supposition copie l'état entier.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Une carte contradictoire</h3>
+      <p>Si une case perd toutes ses formes, aucune réparation ne respecte la règle des deux liens. C'est le cas d'une piste endommagée isolée entre deux obstructions, ou d'une piste intacte qui pointe vers le bord : un <code>-</code> seul sur sa carte n'a aucune voisine à relier. <code>deduce</code> lève alors une <code>ValueError</code> qui indique la case, plutôt que de laisser un ensemble vide qui fausserait silencieusement la suite. L'énoncé garantit implicitement que sa carte est cohérente.</p>
+      <h3>Une forme incertaine</h3>
+      <p>Dans la partie&nbsp;1, une piste dont plusieurs formes restent possibles n'est pas comptée, comme le demande l'énoncé. On ne cherche pas à choisir l'une d'elles, ce qui changerait le total. Dans la partie&nbsp;2, au contraire, toutes les formes sont connues à la fin.</p>
+      <h3>Plusieurs boucles inévitables</h3>
+      <p>Sur une carte coupée en deux par une colonne d'obstructions, les pistes forment forcément au moins deux boucles. Dans ce cas, <code>forbid_small_loops</code> ou la recherche lèvent une <code>Contradiction</code>, et la partie&nbsp;2 n'a pas de réponse ; la partie&nbsp;1 reste calculable.</p>
+      <h3>Une carte déjà réparée</h3>
+      <p>Si aucune piste n'est endommagée et que les pistes forment déjà une boucle, comme sur la deuxième carte de l'exemple, les deux parties donnent le même total.</p>
+      <h3>Une carte mal formée</h3>
+      <p>Des lignes de longueurs différentes, un caractère inconnu ou une entrée vide provoquent une erreur dès la lecture. Les espaces et lignes vides en fin de fichier sont ignorés, puisque <code>split</code> découpe sur tous les blancs.</p>
+      <h3>Une carte sans piste</h3>
+      <p>Une carte faite uniquement d'obstructions donne un dictionnaire vide, une file vide et un temps d'impression nul.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre carte. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée. Les deux temps d'impression sont donnés, avec le nombre de tours et de suppositions de la partie&nbsp;2. Sous les résultats, la carte de la partie&nbsp;1 est réécrite avec les formes déduites en vert ; les pistes restées indéterminées sont marquées en rouge.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Les temps d'impression des deux parties, le nombre de pistes déduites dans la partie&nbsp;1 et la carte correspondante.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Parcours contre file.</strong> Écrivez la version qui reparcourt toute la carte tant qu'un parcours change quelque chose, et comptez ses vérifications. Construisez une carte pour laquelle le nombre de parcours croît avec la taille de la carte.</li>
+        <li><strong>Raisonner sur les liens.</strong> Plutôt qu'un ensemble de formes par case, gardez un état par lien entre deux cases voisines : <em>présent</em>, <em>absent</em> ou <em>inconnu</em>. Réécrivez la déduction avec cette représentation. Pourquoi donne-t-elle exactement les mêmes résultats&nbsp;?</li>
+        <li><strong>Au-delà du local.</strong> Pour chaque piste indéterminée et chacune de ses formes, supposez cette forme, propagez, et regardez si une contradiction apparaît. Combien de pistes supplémentaires cette méthode tranche-t-elle sur l'exemple&nbsp;? Le total de l'énoncé serait-il encore atteint&nbsp;?</li>
+        <li><strong>Une seule solution&nbsp;?</strong> Modifiez <code>solve</code> pour qu'elle compte toutes les réparations au lieu de s'arrêter à la première. Combien de boucles passent par toutes les cases d'une carte vierge de 4&nbsp;×&nbsp;4&nbsp;? de 4&nbsp;×&nbsp;6&nbsp;? Vérifiez que votre entrée n'en admet qu'une.</li>
+        <li><strong>Vérifier la boucle.</strong> Écrivez une fonction qui suit les liens d'une carte entièrement réparée et vérifie qu'elle repasse par sa piste de départ après avoir visité toutes les pistes. Utilisez-la pour contrôler le résultat de <code>repair</code>.</li>
+        <li><strong>Un autre ordre.</strong> Remplacez la file par une pile (<code>pop</code> au lieu de <code>popleft</code>). Vérifiez que le résultat ne change pas, et comparez le nombre de vérifications.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day09.js"></script>
+</body>
+</html>

@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 9 · Peaceful Parlor — Advent of Code 2026</title>
+  <meta name="description" content="Recovering the shape of the damaged traces of a circuit board by ruling out the shapes that clash with the neighbouring tiles: a step-by-step explanation of the day 9 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="9">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 9 · December 9, 2026</p>
+    <h1>Peaceful Parlor</h1>
+    <p class="lead">The mainboard of a soft serve machine is damaged: on most of its tiles we know that a trace used to run there, but no longer which shape it had. A single rule lets us recover some of them: every trace connects to exactly two of its neighbours. We start each tile with every shape it could have, and remove the shapes that its neighbours make impossible. Each removal may make other shapes impossible nearby, so we keep going until nothing changes. In the second part, all the traces must form a single closed loop. A second rule follows from this, forbidding any loop to close too early; taking turns with the first, it is enough to repair the whole board.</p>
+    <ul class="tags"><li>grids</li><li>constraint propagation</li><li>sets</li><li>queues</li><li>fixed point</li><li>depth-first search</li><li>backtracking</li><li>complexity</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="puzzle" data-toc="The puzzle in brief">The puzzle in brief</h2>
+      <p>The input is a grid of characters. Each tile holds either an <strong>obstruction</strong> (<code>#</code>) or a <strong>trace</strong>. An undamaged trace has one of six shapes, <code>|</code>, <code>-</code>, <code>F</code>, <code>7</code>, <code>L</code> and <code>J</code>, each connecting it to two of its four neighbours:</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Shape</th><th>Connects</th><th style="text-align:right">Base time (µs)</th></tr></thead>
+        <tbody>
+          <tr><td><code>|</code></td><td>up and down</td><td class="n">2</td></tr>
+          <tr><td><code>-</code></td><td>left and right</td><td class="n">3</td></tr>
+          <tr><td><code>F</code></td><td>down and right</td><td class="n">5</td></tr>
+          <tr><td><code>7</code></td><td>down and left</td><td class="n">7</td></tr>
+          <tr><td><code>L</code></td><td>up and right</td><td class="n">11</td></tr>
+          <tr><td><code>J</code></td><td>up and left</td><td class="n">13</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>A <strong>damaged</strong> trace (<code>.</code>) has one of these six shapes too, but we cannot tell which. We must deduce as many of them as possible from a single rule: every trace connects in exactly two directions, no more and no fewer.</p>
+      <p>We then add up the print times of the traces whose shape is known. The print time of a trace is its base time multiplied by a <strong>position factor</strong> of 1&nbsp;+&nbsp;<var>r</var>&nbsp;+&nbsp;1000&nbsp;<var>c</var>, where <var>r</var> is the number of tiles between the trace and the top edge and <var>c</var> the number of tiles between it and the left edge. In other words, <var>r</var> and <var>c</var> are its row and column numbers, counted from 0.</p>
+
+      <h2 id="example">Understanding the example</h2>
+      <p>Let us call a <strong>link</strong> the connection between two neighbouring tiles. A tile has four possible links, up, right, down and left, and a trace uses exactly two of them. The puzzle implicitly fixes three properties of links:</p>
+      <ul>
+        <li>no link leads to an obstruction or off the board;</li>
+        <li>a link exists on both sides or on neither: if a trace connects to its right-hand neighbour, that neighbour connects back to it on its left. The puzzle relies on this when it deduces the <code>-</code> between an <code>F</code> and a <code>7</code>: both neighbours connect to it, so it connects to both;</li>
+        <li>every tile that is not an obstruction is a trace: there are no empty tiles.</li>
+      </ul>
+      <p>Let us replay the puzzle's first deductions with these words. The top-left tile can have no link upwards and none to the left, since it sits on the edge. That leaves two possible directions, and it needs two: it connects down and right, so it is an <code>F</code>. The tile just left of the top obstruction can link neither up nor right; it is a <code>7</code>. Between the two, the middle tile receives a link from each side, which already makes its two links: it is a <code>-</code>.</p>
+      <p>Figure&nbsp;1 carries this reasoning across the whole board. The <em>Next change</em> button moves on to the next tile from which at least one shape can be ruled out. The small letters in a tile list the shapes still possible there, and a dot means that none has been ruled out yet; a short stroke marks a direction that is already certain, because every remaining shape shares it. Clicking a tile shows, below the board, which shapes its neighbours allow.</p>
+
+      <figure class="figure wide" id="fig-board">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The deduction applied to the three boards of the puzzle. Undamaged traces are drawn in black, deduced traces in green. For the chosen tile, the table gives what each neighbour allows and, for each shape, whether it meets those conditions; a condition that is not met is underlined in red.</figcaption>
+      </figure>
+
+      <p>Stepping through the example brings out three things.</p>
+      <ul>
+        <li>The deductions start at the edges and at the obstructions, where some links are ruled out from the outset, and then spread inwards from tile to tile.</li>
+        <li>A tile can lose shapes without its shape becoming certain. These partial removals matter: the tile at row 1, column 1, for instance, goes from six shapes to three, then to two. Each removed shape narrows down the links the tile can offer its neighbours, which may in turn lose shapes.</li>
+        <li>The deduction stops before everything is found. On the first board, 13 of the 30 damaged traces are deduced and 17 remain undetermined; the 17 known traces (4 undamaged and 13 deduced) take 290,521&nbsp;µs to print, as the puzzle says.</li>
+      </ul>
+
+      <h2 id="sets" data-toc="Sets of shapes">Sets of possible shapes</h2>
+      <p>To program this reasoning, we first need a way to write down what we know about a tile. We store the <strong>set</strong> of shapes still possible there. In Python, a set is an unordered collection without duplicates, in which checking whether an element is present is fast. An undamaged trace has a set of one element; a damaged trace starts with all six shapes. Obstructions have no set at all: they are simply absent from the dictionary, whose keys are the (row, column) coordinates.</p>
+<pre><code class="language-python">
+SHAPES = {"|": "NS", "-": "EW", "F": "ES", "7": "SW", "L": "NE", "J": "NW"}
+
+def candidates(board):
+    options = {}
+    for r, row in enumerate(board):
+        for c, tile in enumerate(row):
+            if tile == DAMAGED:
+                options[r, c] = set(SHAPES)
+            elif tile in SHAPES:
+                options[r, c] = {tile}
+    return options
+</code></pre>
+      <p>Each shape is described by the directions of its two links, written as compass initials: <code>N</code> (north, up), <code>E</code> (east, right), <code>S</code> (south, down) and <code>W</code> (west, left). With this representation, deducing means <em>removing</em> shapes from sets. We never pick a shape: we eliminate the impossible ones, and a shape is known once it is the only one left.</p>
+
+      <h2 id="neighbours" data-toc="When a shape is impossible">When is a shape impossible?</h2>
+      <p>Take a tile and one of its directions, say the right. Because links go both ways, the link to the right exists exactly when the right-hand neighbour connects to the left. Depending on the shapes still possible for that neighbour, there are three cases:</p>
+      <ul>
+        <li>all of its shapes connect to the left: the link must exist;</li>
+        <li>none of them does, or the neighbour is an obstruction, or the tile is on the edge: the link cannot exist;</li>
+        <li>some do and some do not: we cannot tell yet.</li>
+      </ul>
+      <p>These three cases can be summed up by the set of values the link may take: <code>{True}</code>, <code>{False}</code> or <code>{True, False}</code>. This is what <code>link_states</code> computes:</p>
+<pre><code class="language-python">
+def link_states(options, cell, direction):
+    dr, dc = MOVES[direction]
+    neighbour = options.get((cell[0] + dr, cell[1] + dc))
+    if neighbour is None:  # obstruction or outside the board
+        return {False}
+    return {OPPOSITE[direction] in SHAPES[shape] for shape in neighbour}
+</code></pre>
+      <p>A dictionary's <code>get</code> method returns <code>None</code> when the key is missing. That covers obstructions and positions off the board in one go, since neither appears in <code>options</code>: there is no need to test the edges separately.</p>
+      <p>A shape is then possible if, in each of the four directions, what it needs is among what the neighbour allows: a link where it connects, no link elsewhere.</p>
+<pre><code class="language-python">
+def fits(options, cell, shape):
+    return all((d in SHAPES[shape]) in link_states(options, cell, d) for d in MOVES)
+</code></pre>
+      <p>It matters that we also check the directions in which the shape does <em>not</em> connect. This is what settles tile (0,&nbsp;1) of the example: its right-hand neighbour, a <code>7</code>, connects to it, so the link exists; the shape <code>7</code>, which does not connect to the right, cannot accept it and is ruled out. Only <code>-</code> remains.</p>
+
+      <h2 id="fixed-point" data-toc="Until nothing changes">Repeating until nothing changes</h2>
+      <p>Checking each tile once is not enough. When a tile loses a shape, its neighbours may in turn lose shapes that were possible a moment before; in the example, the <code>7</code> at (0,&nbsp;2) is what later settles the <code>-</code> at (0,&nbsp;1), which had been checked earlier. The simplest idea is therefore to sweep the whole board again and again, as long as a sweep has removed at least one shape.</p>
+      <p>This repetition must come to an end. Every sweep that does not stop removes at least one shape, and there are only finitely many shapes to remove: at most five per tile. The final state, which no check alters any more, is a <strong>fixed point</strong> of the deduction.</p>
+
+      <h3>Only checking what may have changed</h3>
+      <p>On the input used to write this page, a grid of 140&nbsp;×&nbsp;140 tiles, the full sweep has to be repeated 13 times. Most checks change nothing: only the tiles next to one that has just lost a shape can be affected, since <code>fits</code> looks at the four neighbours and nothing else.</p>
+      <p>So we keep a <strong>queue</strong> of tiles to check: a list to which we add at the back and from which we take at the front, so that tiles are handled in the order they arrived. When a tile loses a shape, its neighbours are added, unless they are already waiting. The <code>collections</code> module provides <code>deque</code>, a list whose two ends can be changed in constant time; the set <code>queued</code> tells, also in constant time, whether a tile is already waiting.</p>
+<pre><code class="language-python">
+def propagate(options, queue):
+    queue = deque(queue)
+    queued = set(queue)
+    while queue:
+        cell = queue.popleft()
+        queued.discard(cell)
+        kept = {shape for shape in options[cell] if fits(options, cell, shape)}
+        if kept == options[cell]:
+            continue
+        options[cell] = kept
+        for neighbour in neighbours(options, cell):
+            if neighbour not in queued:
+                queue.append(neighbour)
+                queued.add(neighbour)
+    return options
+
+
+def deduce(board):
+    options = candidates(board)
+    return propagate(options, options)
+</code></pre>
+      <p><code>propagate</code> is given the tiles to check at the start; for part&nbsp;1, these are all the traces (going through a dictionary yields its keys). The <code>neighbours</code> function lists the traces next to a tile. Keeping the propagation apart from its starting point in this way will pay off in part&nbsp;2.</p>
+      <p>On the same input, only 53,391 checks are needed, against 13&nbsp;×&nbsp;19,000&nbsp;=&nbsp;247,000 for the full sweeps. The counter in Figure&nbsp;1 shows the same on a small scale: 81 checks for the 34 traces of the first board.</p>
+
+      <h3>Does the order of the checks matter?</h3>
+      <p>The queue handles tiles in a particular order, and one may wonder whether another order would lead to other shapes. It would not. The sets only ever shrink; and if a shape is impossible given some neighbouring sets, it stays impossible with smaller ones, since those allow fewer links. Any shape that is removed would therefore have been removed sooner or later, whatever the order, and no shape is ever removed wrongly. Every order reaches the same fixed point: the largest state in which every remaining shape agrees with its neighbours. This technique, removing incompatible values until the state is stable, is called <strong>constraint propagation</strong>.</p>
+
+      <h2 id="undetermined" data-toc="What stays undetermined">What the deduction cannot settle</h2>
+      <p>In the end, a damaged tile may keep several shapes. On the input used here, 11,315 of the 13,216 damaged traces are determined; 1,306 are left with two possible shapes, 528 with three and 67 with all six. None keeps four or five, and that is no accident.</p>
+      <p>At the fixed point, each of the four directions of a tile is either certain (the link exists), ruled out, or undecided. The remaining shapes are exactly the pairs of directions that include every certain direction and no ruled-out one. We can therefore count them:</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Certain directions</th><th>Undecided directions</th><th style="text-align:right">Possible shapes</th></tr></thead>
+        <tbody>
+          <tr><td>0</td><td>4</td><td class="n">6</td></tr>
+          <tr><td>0</td><td>3</td><td class="n">3</td></tr>
+          <tr><td>1</td><td>3</td><td class="n">3</td></tr>
+          <tr><td>1</td><td>2</td><td class="n">2</td></tr>
+          <tr><td>0</td><td>2</td><td class="n">1</td></tr>
+          <tr><td>1</td><td>1</td><td class="n">1</td></tr>
+          <tr><td>2</td><td>0, 1 or 2</td><td class="n">1</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>With <var>s</var> certain directions and <var>u</var> undecided ones, the 2&nbsp;−&nbsp;<var>s</var> missing links must be chosen among the undecided directions. The combinations missing from the table (more than two certain directions, or too few available ones) leave no shape at all: the board would contradict itself. The number of remaining shapes is therefore 1, 2, 3 or 6, never 4 or 5.</p>
+      <p>One limit of the method should be stated plainly. It is <em>local</em>: each tile is only compared with its immediate neighbours. A more global reasoning, for instance one that checks whether a shape leads to a contradiction several tiles away, might settle a few more tiles. The totals the puzzle gives for its three example boards are those of the local deduction, so that is the one to apply. Part&nbsp;2 will bring in precisely a piece of global information.</p>
+
+      <h2 id="print-time" data-toc="The print time">The print time</h2>
+      <p>All that remains is to add up the print times of the known traces, whether undamaged or deduced. The puzzle's 3&nbsp;×&nbsp;3 board, which is fully undamaged, is a good check of the position factor:</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th>Shape</th><th style="text-align:right">Row <var>r</var></th><th style="text-align:right">Column <var>c</var></th><th style="text-align:right">Factor 1 + <var>r</var> + 1000 <var>c</var></th><th style="text-align:right">Time (µs)</th></tr></thead>
+        <tbody>
+          <tr><td><code>F</code></td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">5</td></tr>
+          <tr><td><code>-</code></td><td class="n">0</td><td class="n">1</td><td class="n">1001</td><td class="n">3,003</td></tr>
+          <tr><td><code>7</code></td><td class="n">0</td><td class="n">2</td><td class="n">2001</td><td class="n">14,007</td></tr>
+          <tr><td><code>|</code></td><td class="n">1</td><td class="n">0</td><td class="n">2</td><td class="n">4</td></tr>
+          <tr><td><code>|</code></td><td class="n">1</td><td class="n">2</td><td class="n">2002</td><td class="n">4,004</td></tr>
+          <tr><td><code>L</code></td><td class="n">2</td><td class="n">0</td><td class="n">3</td><td class="n">33</td></tr>
+          <tr><td><code>-</code></td><td class="n">2</td><td class="n">1</td><td class="n">1003</td><td class="n">3,009</td></tr>
+          <tr><td><code>J</code></td><td class="n">2</td><td class="n">2</td><td class="n">2003</td><td class="n">26,039</td></tr>
+          <tr><td colspan="4">Total</td><td class="n"><b>50,104</b></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>The column weighs a thousand times more than the row, the reverse of the usual convention of putting the row first. The two are easy to swap by mistake; the test on this small board would catch it, since the top <code>-</code> would then cost 3&nbsp;×&nbsp;2&nbsp;=&nbsp;6&nbsp;µs instead of 3,003.</p>
+<pre><code class="language-python">
+def known_shapes(options):
+    return {cell: next(iter(shapes)) for cell, shapes in options.items() if len(shapes) == 1}
+
+
+def print_time(shapes):
+    return sum(PRINT_TIME[shape] * (1 + r + 1000 * c) for (r, c), shape in shapes.items())
+</code></pre>
+      <p><code>next(iter(shapes))</code> takes the only element out of a set: <code>iter</code> starts going through the set and <code>next</code> returns its first element. Only traces whose set holds a single shape are counted; obstructions and undetermined traces cost nothing.</p>
+
+      <h2 id="part-2" data-toc="Part 2">Part 2: a single loop</h2>
+      <p>The other side of the board adds a constraint: all the traces must form <strong>a single closed loop</strong>. We now have to find the shape of <em>every</em> damaged trace, and the answer is the print time of the whole board: 662,985&nbsp;µs for the first example board and 2,663,193&nbsp;µs for the third.</p>
+
+      <h3>What the local rule cannot see</h3>
+      <p>Since every trace has exactly two links, a fully repaired board always splits into closed circuits: following the links from any trace eventually leads back to it. But nothing in the rule of part&nbsp;1 prevents there being several circuits. A square of four tiles <code>F7</code> / <code>LJ</code> is a perfectly valid loop as far as each tile can tell; if other traces remain on the board, it is now forbidden. This information is <em>global</em>: it concerns the overall shape of the links, and no tile can check it by looking at its neighbours alone.</p>
+
+      <h3>Chains of sure links</h3>
+      <p>To use it, we look at the links we already know. Let us call a <strong>sure link</strong> a direction shared by all the remaining shapes of a tile: these are the short strokes in Figure&nbsp;1. A tile can have a sure link before its shape is known; after part&nbsp;1, tile (1,&nbsp;1) of the example is either <code>-</code> or <code>7</code>, but it certainly connects to the left.</p>
+      <p>Sure links join the traces into <strong>chains</strong>. Since a trace has at most two links, each group is either an open chain, whose two <strong>ends</strong> are still waiting for a link, or a loop that has already closed. A trace without any sure link is a chain on its own, and is both of its ends.</p>
+      <p>To find these groups, <code>chains</code> performs a <strong>depth-first search</strong>: starting from a trace not visited yet, it puts it on a stack; then, as long as the stack is not empty, it takes a trace off and pushes its neighbours joined by a sure link that have not been seen yet. Every trace that is missing one or two links is recorded as an end, once per missing link.</p>
+
+      <h3>The rule: do not close a chain</h3>
+      <p>Suppose the two ends of a chain are neighbours. If they linked to each other, the chain would close into a loop. Unless the chain already holds every trace on the board, that loop would leave others out: the link is therefore forbidden, and both ends lose the shapes that would use it.</p>
+      <p>On the first board, a chain of six traces starts at tile (1,&nbsp;1), runs through the <code>L</code> on the left, the <code>F</code>, the <code>-</code> and the <code>7</code> at the top, and comes back down to tile (1,&nbsp;2). These two ends are neighbours. Tile (1,&nbsp;1) therefore loses the <code>-</code>, which would link it to the right, and becomes a <code>7</code>; tile (1,&nbsp;2) loses the <code>J</code>, which would link it to the left.</p>
+<pre><code class="language-python">
+def forbid_small_loops(options):
+    changed = []
+    for group, ends in chains(options):
+        if len(group) == len(options):
+            break  # one chain through every trace: closing it is the answer
+        if not ends:
+            raise Contradiction(f"a loop of {len(group)} traces closes without the others")
+        a, b = ends
+        for d, (dr, dc) in MOVES.items():
+            if (a[0] + dr, a[1] + dc) == b:
+                for cell, direction in ((a, d), (b, OPPOSITE[d])):
+                    kept = {shape for shape in options[cell] if direction not in SHAPES[shape]}
+                    if not kept:
+                        raise Contradiction(...)
+                    if kept != options[cell]:
+                        options[cell] = kept
+                        changed.append(cell)
+    return changed
+</code></pre>
+      <p>The same function detects a loop that has already closed (a group without ends) but does not hold every trace: the board could then not be repaired. <code>Contradiction</code> is a kind of <code>ValueError</code> defined for the purpose, which will let us tell this case apart from other errors.</p>
+
+      <h3>Taking turns</h3>
+      <p>The shapes removed by the loop rule are new local information: they let the propagation of part&nbsp;1 resume, starting from the changed tiles and their neighbours. Propagation creates new sure links, hence longer chains, whose ends may in turn be neighbours. So the two rules take turns until the second one removes nothing:</p>
+<pre><code class="language-python">
+def tighten(options, queue):
+    while True:
+        propagate(options, queue)
+        changed = forbid_small_loops(options)
+        if not changed:
+            return options
+        queue = changed + [n for cell in changed for n in neighbours(options, cell)]
+</code></pre>
+      <p>Figure&nbsp;2 shows these rounds on the example boards. On the first one, five links are forbidden in the first round, and the propagation that follows settles every remaining shape. On the input used to write this page, part&nbsp;1 left 1,901 traces undetermined, grouped into 811 chains of more than one trace, the longest holding 326; seven rounds are enough to settle every shape, and the resulting loop runs through all 19,000 traces.</p>
+
+      <figure class="figure wide" id="fig-loop">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Part&nbsp;2, starting from the final state of part&nbsp;1. Each click applies, in turn, the loop rule (forbidden links are marked with a red cross, changed tiles are highlighted) and the propagation of part&nbsp;1. Gold circles mark the ends of the chains of sure links.</figcaption>
+      </figure>
+
+      <h3>When the rules are not enough</h3>
+      <p>Nothing guarantees that the two rules always finish the job. On a blank board of 4&nbsp;×&nbsp;4 tiles, they settle the four corners and stop: several loops run through all sixteen tiles, and no rule can choose between them. So that the solution stays correct on any board, <code>solve</code> adds a <strong>backtracking search</strong>. When the rules are stuck, it picks the undetermined trace with the fewest possible shapes and tries each of them: on a copy of the state, it fixes the shape and runs both rules again. If a contradiction appears, the copy is dropped and the next shape is tried.</p>
+<pre><code class="language-python">
+def solve(options, queue):
+    tighten(options, queue)
+    undecided = [cell for cell, shapes in options.items() if len(shapes) &gt; 1]
+    if not undecided:
+        return options
+    cell = min(undecided, key=lambda c: len(options[c]))
+    for shape in sorted(options[cell]):
+        trial = {c: set(shapes) for c, shapes in options.items()}
+        trial[cell] = {shape}
+        try:
+            return solve(trial, [cell, *neighbours(trial, cell)])
+        except Contradiction:
+            pass
+    raise Contradiction(...)
+</code></pre>
+      <p>Since the loop rule rejects any closed loop that does not hold every trace, a state in which every shape is known necessarily forms a single loop. If several repairs were possible, the search would return the first one it finds; the puzzle implies there is only one. On the example boards and on the input used here, the search is never needed: the two rules are enough, without a single guess. It is only a safety net, and a test on the blank 4&nbsp;×&nbsp;4 board checks that it works.</p>
+
+      <h3>Generalising rather than duplicating</h3>
+      <p>Part&nbsp;2 reuses every function of part&nbsp;1 unchanged: <code>candidates</code>, <code>fits</code>, <code>propagate</code>, <code>known_shapes</code> and <code>print_time</code>. It adds a second rule and a search around the propagation. This is why <code>propagate</code>, which starts from any list of tiles, was kept apart from <code>deduce</code>, which runs it on every trace: part&nbsp;2 restarts the propagation on a few tiles only, after each application of the loop rule or each guess.</p>
+
+      <h2 id="code" data-toc="The complete code">The complete code</h2>
+      <p>Here is the whole solution, as it stands in the repository, with both parts. The <code>parse</code> function checks that the board is a rectangle made of known characters only; <code>render</code> rewrites the board with the deduced shapes, which lets the tests compare it with the completed boards of the puzzle.</p>
+      <div class="code-file">days/day09/solution.py</div>
+<!-- code:days/day09/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 9: Peaceful Parlor."""
+
+import sys
+from collections import deque
+from pathlib import Path
+
+# The directions each trace connects to: North, East, South, West.
+SHAPES = {"|": "NS", "-": "EW", "F": "ES", "7": "SW", "L": "NE", "J": "NW"}
+PRINT_TIME = {"|": 2, "-": 3, "F": 5, "7": 7, "L": 11, "J": 13}
+MOVES = {"N": (-1, 0), "E": (0, 1), "S": (1, 0), "W": (0, -1)}
+OPPOSITE = {"N": "S", "E": "W", "S": "N", "W": "E"}
+DAMAGED, OBSTRUCTION = ".", "#"
+
+
+def parse(text):
+    """The board as a list of rows, all of the same width."""
+    rows = text.split()
+    if not rows or any(len(row) != len(rows[0]) for row in rows):
+        raise ValueError("the board must be a non-empty rectangle")
+    allowed = set(SHAPES) | {DAMAGED, OBSTRUCTION}
+    for r, row in enumerate(rows):
+        for c, tile in enumerate(row):
+            if tile not in allowed:
+                raise ValueError(f"unknown tile {tile!r} at row {r}, column {c}")
+    return rows
+
+
+def candidates(board):
+    """For every trace, the set of shapes it may still have.
+
+    A known trace has one shape, a damaged trace may have any of the six.
+    Obstructions are left out: no trace can connect to them, nor to the
+    outside of the board.
+    """
+    options = {}
+    for r, row in enumerate(board):
+        for c, tile in enumerate(row):
+            if tile == DAMAGED:
+                options[r, c] = set(SHAPES)
+            elif tile in SHAPES:
+                options[r, c] = {tile}
+    return options
+
+
+def link_states(options, cell, direction):
+    """Whether the link from `cell` towards `direction` may exist, seen from the
+    other side: {True}, {False} or {True, False}.
+
+    Links go both ways, so a neighbour links back to `cell` exactly when one of
+    its shapes points in the opposite direction.
+    """
+    dr, dc = MOVES[direction]
+    neighbour = options.get((cell[0] + dr, cell[1] + dc))
+    if neighbour is None:  # obstruction or outside the board
+        return {False}
+    return {OPPOSITE[direction] in SHAPES[shape] for shape in neighbour}
+
+
+def fits(options, cell, shape):
+    """A shape fits if, in every direction, its neighbour allows it to link
+    there when the shape points there, and not to link otherwise."""
+    return all((d in SHAPES[shape]) in link_states(options, cell, d) for d in MOVES)
+
+
+class Contradiction(ValueError):
+    """No shape is left for some trace: the board cannot be repaired."""
+
+
+def propagate(options, queue):
+    """Remove every shape that cannot fit, until nothing changes.
+
+    Removing a shape from a cell can only affect its four neighbours, so a
+    queue holds the cells left to check: at first the cells given, later only
+    the neighbours of a cell that lost a shape. `options` is changed in place.
+    """
+    queue = deque(queue)
+    queued = set(queue)
+    while queue:
+        cell = queue.popleft()
+        queued.discard(cell)
+        kept = {shape for shape in options[cell] if fits(options, cell, shape)}
+        if kept == options[cell]:
+            continue
+        if not kept:
+            raise Contradiction(f"no shape fits the trace at row {cell[0]}, column {cell[1]}")
+        options[cell] = kept
+        for neighbour in neighbours(options, cell):
+            if neighbour not in queued:
+                queue.append(neighbour)
+                queued.add(neighbour)
+    return options
+
+
+def neighbours(options, cell):
+    """The traces next to `cell`."""
+    for dr, dc in MOVES.values():
+        neighbour = (cell[0] + dr, cell[1] + dc)
+        if neighbour in options:
+            yield neighbour
+
+
+def deduce(board):
+    """Part 1: every shape that the neighbours rule out, and nothing more."""
+    options = candidates(board)
+    return propagate(options, options)
+
+
+def sure_links(options, cell):
+    """The directions that every remaining shape of `cell` connects to."""
+    return [d for d in MOVES if all(d in SHAPES[shape] for shape in options[cell])]
+
+
+def chains(options):
+    """The groups of traces joined by sure links, each with its open ends.
+
+    Since a trace has at most two links, a group is either a chain, with two
+    ends that still miss a link (a lone trace is its own two ends), or a
+    closed loop, with no end.
+    """
+    seen = set()
+    for start in options:
+        if start in seen:
+            continue
+        seen.add(start)
+        group, stack, ends = [start], [start], []
+        while stack:
+            cell = stack.pop()
+            links = sure_links(options, cell)
+            ends += [cell] * (2 - len(links))
+            for d in links:
+                dr, dc = MOVES[d]
+                nxt = (cell[0] + dr, cell[1] + dc)
+                if nxt not in seen:
+                    seen.add(nxt)
+                    group.append(nxt)
+                    stack.append(nxt)
+        yield group, ends
+
+
+def forbid_small_loops(options):
+    """Part 2: the traces form one loop, so no smaller loop may close.
+
+    When the two ends of a chain are neighbours, linking them would close a
+    loop; unless that chain already holds every trace, the link is ruled out
+    on both sides. Returns the cells that lost shapes.
+    """
+    changed = []
+    for group, ends in chains(options):
+        if len(group) == len(options):
+            break  # one chain through every trace: closing it is the answer
+        if not ends:
+            raise Contradiction(f"a loop of {len(group)} traces closes without the others")
+        a, b = ends
+        for d, (dr, dc) in MOVES.items():
+            if (a[0] + dr, a[1] + dc) == b:
+                for cell, direction in ((a, d), (b, OPPOSITE[d])):
+                    kept = {shape for shape in options[cell] if direction not in SHAPES[shape]}
+                    if not kept:
+                        raise Contradiction(f"the trace at row {cell[0]}, column {cell[1]} must close a loop")
+                    if kept != options[cell]:
+                        options[cell] = kept
+                        changed.append(cell)
+    return changed
+
+
+def repair(board):
+    """Part 2: the shapes that join every trace into a single closed loop."""
+    options = candidates(board)
+    return solve(options, list(options))
+
+
+def tighten(options, queue):
+    """Apply both rules in turn until neither removes anything."""
+    while True:
+        propagate(options, queue)
+        changed = forbid_small_loops(options)
+        if not changed:
+            return options
+        queue = changed + [n for cell in changed for n in neighbours(options, cell)]
+
+
+def solve(options, queue):
+    """Tighten; if some shapes are still open, try each shape of the most
+    constrained trace in turn, and undo the attempt if it leads to a
+    contradiction (backtracking)."""
+    tighten(options, queue)
+    undecided = [cell for cell, shapes in options.items() if len(shapes) &gt; 1]
+    if not undecided:
+        return options
+    cell = min(undecided, key=lambda c: len(options[c]))
+    for shape in sorted(options[cell]):
+        trial = {c: set(shapes) for c, shapes in options.items()}
+        trial[cell] = {shape}
+        try:
+            return solve(trial, [cell, *neighbours(trial, cell)])
+        except Contradiction:
+            pass
+    raise Contradiction(f"no shape of the trace at row {cell[0]}, column {cell[1]} leads to a single loop")
+
+
+def known_shapes(options):
+    """The cells whose shape is certain, with that shape."""
+    return {cell: next(iter(shapes)) for cell, shapes in options.items() if len(shapes) == 1}
+
+
+def render(board, options):
+    """The board with every deduced shape written in place."""
+    known = known_shapes(options)
+    return [
+        "".join(known.get((r, c), tile) for c, tile in enumerate(row))
+        for r, row in enumerate(board)
+    ]
+
+
+def print_time(shapes):
+    """Base print time times the position factor 1 + row + 1000 * column."""
+    return sum(PRINT_TIME[shape] * (1 + r + 1000 * c) for (r, c), shape in shapes.items())
+
+
+def part1(board):
+    return print_time(known_shapes(deduce(board)))
+
+
+def part2(board):
+    return print_time(known_shapes(repair(board)))
+
+
+if __name__ == "__main__":
+    default = Path(__file__).resolve().parents[2] / "inputs" / "day09.txt"
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else default
+    board = parse(path.read_text())
+    print("Part 1:", part1(board))
+    print("Part 2:", part2(board))
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day09.txt</code>:</p>
+<pre><code>python3 days/day09/solution.py</code></pre>
+
+      <h2 id="cost" data-toc="Cost of the solution">Cost of the solution</h2>
+      <p>The <strong>complexity</strong> of an algorithm describes how its running time grows with the size of the input; it is written <var>O</var>(…), keeping only the dominant term. Let <var>N</var> be the number of tiles on the board.</p>
+      <ul>
+        <li>A check looks at no more than six shapes, in four directions, each against no more than six neighbouring shapes: its cost is bounded by a constant.</li>
+        <li>A tile enters the queue once at the start, and after that only when a neighbour loses a shape. Each tile can lose at most five shapes, and each loss puts at most four neighbours in the queue. The total number of checks is therefore below <var>N</var>&nbsp;+&nbsp;4&nbsp;×&nbsp;5&nbsp;×&nbsp;<var>N</var>&nbsp;=&nbsp;21&nbsp;<var>N</var>.</li>
+        <li>The time is thus <var>O</var>(<var>N</var>), and so is the memory, taken up by one set of shapes per tile.</li>
+      </ul>
+      <p>The bound of 21 checks per tile is very pessimistic: on the input used here there are fewer than three per trace on average (53,391 for 19,000 traces), and the computation takes about a tenth of a second. The full sweeps of the first version, on the other hand, cost the number of sweeps times <var>N</var>; and the number of sweeps can grow with the size of the board, when a deduction has to cross the grid against the reading order.</p>
+      <p>In part&nbsp;2, each round looks for the chains by visiting each trace once, in <var>O</var>(<var>N</var>). The propagation remains <var>O</var>(<var>N</var>) over all the rounds together, because the sets only shrink and each tile can still lose no more than five shapes. With <var>T</var> rounds, the cost is therefore <var>O</var>(<var>T</var>&nbsp;×&nbsp;<var>N</var>); seven rounds and about a third of a second are enough for the input used here. The search, should it ever be needed, could cost far more: in the worst case, the number of guesses grows exponentially with the number of undetermined traces, and each guess copies the whole state.</p>
+
+      <h2 id="edge-cases" data-toc="Edge cases">Edge cases</h2>
+      <h3>A board that contradicts itself</h3>
+      <p>If a tile loses all its shapes, no repair can satisfy the two-link rule. This happens with a damaged trace shut in between two obstructions, or with an undamaged trace pointing at the edge: a lone <code>-</code> has no neighbour to connect to. <code>deduce</code> then raises a <code>ValueError</code> naming the tile, rather than keeping an empty set that would silently distort what follows. The puzzle implicitly guarantees that its board is consistent.</p>
+      <h3>An uncertain shape</h3>
+      <p>In part&nbsp;1, a trace with several possible shapes left is not counted, as the puzzle requires. We make no attempt to pick one of them, which would change the total. In part&nbsp;2, on the contrary, every shape is known in the end.</p>
+      <h3>Several loops that cannot be avoided</h3>
+      <p>On a board cut in two by a column of obstructions, the traces necessarily form at least two loops. <code>forbid_small_loops</code> or the search then raise a <code>Contradiction</code>, and part&nbsp;2 has no answer; part&nbsp;1 can still be computed.</p>
+      <h3>A board that is already repaired</h3>
+      <p>If no trace is damaged and the traces already form a loop, as on the second example board, both parts give the same total.</p>
+      <h3>A malformed board</h3>
+      <p>Lines of different lengths, an unknown character or an empty input raise an error as soon as the board is read. Trailing spaces and blank lines are ignored, since <code>split</code> splits on any whitespace.</p>
+      <h3>A board without traces</h3>
+      <p>A board made of obstructions only gives an empty dictionary, an empty queue and a print time of zero.</p>
+
+      <h2 id="try">Try it with your data</h2>
+      <p>You can paste your own board here. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere. Both print times are given, with the number of rounds and guesses of part&nbsp;2. Below the results, the board of part&nbsp;1 is written out again with the deduced shapes in green; traces that stayed undetermined are marked in red.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> The print times of both parts, the number of traces deduced in part&nbsp;1 and the corresponding board.</figcaption>
+      </figure>
+
+      <h2 id="exercises" data-toc="Going further">Going further</h2>
+      <ol>
+        <li><strong>Sweeps against a queue.</strong> Write the version that sweeps the whole board as long as a sweep changes something, and count its checks. Build a board on which the number of sweeps grows with the size of the board.</li>
+        <li><strong>Reasoning about links.</strong> Instead of a set of shapes per tile, keep one state per link between two neighbouring tiles: <em>present</em>, <em>absent</em> or <em>unknown</em>. Rewrite the deduction with this representation. Why does it give exactly the same results?</li>
+        <li><strong>Beyond the local.</strong> For each undetermined trace and each of its shapes, assume that shape, propagate, and see whether a contradiction appears. How many more traces does this settle on the example? Would the puzzle's total still be reached?</li>
+        <li><strong>Only one solution?</strong> Change <code>solve</code> so that it counts every repair instead of stopping at the first one. How many loops run through every tile of a blank 4&nbsp;×&nbsp;4 board? Of a blank 4&nbsp;×&nbsp;6 board? Check that your input allows only one.</li>
+        <li><strong>Checking the loop.</strong> Write a function that follows the links of a fully repaired board and checks that it comes back to its starting trace after visiting every trace. Use it to check the result of <code>repair</code>.</li>
+        <li><strong>Another order.</strong> Replace the queue with a stack (<code>pop</code> instead of <code>popleft</code>). Check that the result does not change, and compare the number of checks.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation between days"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day09.js"></script>
+</body>
+</html>
