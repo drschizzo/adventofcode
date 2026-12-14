@@ -37,15 +37,21 @@
       <h2 id="exemple">Comprendre sur l'exemple</h2>
       <p>Regardons d'abord la forme des régions. Dans la première région de l'exemple, des colonnes de murs complètes la coupent en trois parties qui ne communiquent pas. Appelons-les <strong>compartiments</strong>. Chacun contient exactement un robot et un abri. Les deux autres régions de l'exemple sont construites de la même manière, et c'est aussi le cas de toutes les régions de l'entrée utilisée pour écrire cette page.</p>
       <p>Les compartiments ont une seconde propriété. Comptons, dans l'un d'eux, les cases ouvertes et les passages entre deux cases ouvertes voisines : le premier compartiment de l'exemple a 17 cases et 16 passages. Un ensemble de cases reliées de proche en proche, avec une case de plus que de passages, ne contient aucune boucle : c'est un <strong>arbre</strong>. On parle aussi de labyrinthe <em>parfait</em>. Entre deux cases, il existe alors un seul chemin qui ne repasse pas deux fois par la même case. Tous les compartiments de l'exemple et de l'entrée sont des arbres.</p>
-      <p>La figure&nbsp;1 montre les trois régions de l'exemple, avec le plus court chemin de chaque robot vers son abri. Pour la première, on retrouve les trajets de l'énoncé : 8, 8 et 12 instructions, soit 28.</p>
+      <p>La figure&nbsp;1 montre les trois régions de l'exemple, avec le plus court chemin de chaque robot vers son abri. Pour la première, on retrouve les trajets de l'énoncé : 8, 8 et 12 instructions, soit 28. Le bouton <em>Montrer le graphe des cases</em> remplace les robots par un point par case ouverte et un trait par passage, et compte les uns et les autres dans chaque compartiment.</p>
 
       <figure class="figure wide" id="fig-paths">
         <div class="stage"></div>
-        <figcaption><b>Figure 1.</b> Les trois régions de l'exemple. Les compartiments sont colorés en alternance ; le trait rouge est le plus court chemin de chaque robot vers l'abri qui lui est attribué.</figcaption>
+        <figcaption><b>Figure 1.</b> Les trois régions de l'exemple. Les compartiments sont colorés en alternance ; le trait rouge est le plus court chemin de chaque robot vers l'abri qui lui est attribué. Avec le graphe des cases, chaque compartiment compte une case de plus que de passages.</figcaption>
       </figure>
 
       <h2 id="distances" data-toc="Le plus court chemin d'un robot">Le plus court chemin d'un robot</h2>
       <p>Commençons par un seul robot. Pour connaître le nombre d'instructions qu'il lui faut pour atteindre chaque case, on effectue un <strong>parcours en largeur</strong> (<em>breadth-first search</em>, ou BFS). On part de la case du robot, à distance 0. On visite ensuite ses voisines ouvertes, à distance 1, puis les voisines de celles-ci qui n'ont pas encore été vues, à distance 2, et ainsi de suite. Les cases sont rangées dans une <strong>file d'attente</strong> : une liste où l'on ajoute à la fin et où l'on retire au début. Les cases sont donc traitées dans l'ordre de leur distance, et chacune reçoit la plus petite distance possible dès sa première visite.</p>
+      <p>La figure&nbsp;2 déroule ce parcours sur la troisième région de l'exemple, à partir du robot de gauche. Chaque clic sur <em>Case suivante</em> retire une case du début de la file et y ajoute, à la fin, ses voisines encore inconnues. On voit les distances s'étendre par vagues : toutes les cases à distance 3 sont retirées avant la première case à distance 4. Le parcours ne sort jamais du compartiment de départ, puisque les murs l'entourent.</p>
+
+      <figure class="figure wide" id="fig-bfs">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Le parcours en largeur, une case à la fois. Le nombre inscrit dans une case est sa distance à la case de départ. Les cases cerclées d'or attendent dans la file, dans l'ordre où elles y sont entrées ; la case rouge vient d'en être retirée.</figcaption>
+      </figure>
 <pre><code class="language-python">
 def distances(region, *starts):
     dist = {start: 0 for start in starts}
@@ -65,6 +71,12 @@ def distances(region, *starts):
       <h2 id="affectation" data-toc="Quel abri pour quel robot">Quel abri pour quel robot&nbsp;?</h2>
       <p>Avec plusieurs robots, une question apparaît : l'énoncé ne dit pas quel abri revient à quel robot. Il demande seulement que chacun finisse dans un abri différent. Les robots sont donc <em>interchangeables</em>, et il faut choisir une <strong>affectation</strong>, c'est-à-dire un abri distinct par robot.</p>
       <p>Chaque instruction déplace un seul robot d'une case. Un robot qui finit dans l'abri <var>j</var> a donc reçu au moins autant d'instructions que sa distance à cet abri. Pour une affectation donnée, le total ne peut pas être inférieur à la somme de ces distances, et la réponse est au moins la plus petite de ces sommes sur toutes les affectations.</p>
+      <p>Une idée simple consiste à prendre les robots dans l'ordre de lecture et à donner à chacun l'abri libre le plus proche. On appelle <strong>glouton</strong> ce genre de méthode, qui fait à chaque étape le choix le plus avantageux sur le moment, sans revenir sur ses choix. La figure&nbsp;3 montre qu'elle peut se tromper lourdement. Le robot 1 prend l'abri B, à 2 cases, parce que c'est le plus proche. Mais B était aussi l'abri du robot 2, à une seule case ; celui-ci doit alors faire le tour par l'abri C, et le robot 3, voisin de C, doit traverser toute la région jusqu'à A. Le total est de 17 instructions, alors que 5 suffisent.</p>
+
+      <figure class="figure" id="fig-assign">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Une petite région où les robots partagent un même labyrinthe. Le tableau donne la distance de chaque robot à chaque abri ; les cases colorées forment l'affectation choisie, dont les chemins sont tracés en rouge. Au départ, c'est l'affectation gloutonne.</figcaption>
+      </figure>
       <p>Est-elle toujours atteinte&nbsp;? C'est le cas si les robots peuvent suivre leurs plus courts chemins sans se gêner. Sur l'exemple et sur l'entrée, la question ne se pose pas : chaque robot est seul dans son compartiment, aucun autre ne peut se trouver sur son chemin. Si deux robots partageaient un couloir, un argument d'échange suggère qu'on ne perdrait rien : quand un robot doit traverser la case d'un autre, c'est l'autre qui peut poursuivre le trajet, puisque les robots sont interchangeables. Nous n'en donnerons pas de preuve complète ici. Pour s'en assurer sur les données du jour, une recherche exhaustive qui déplace réellement les robots un par un, sans jamais les superposer, a été lancée sur les trois régions de l'exemple et sur quatre des cinq régions de l'entrée. Elle trouve chaque fois la même valeur que l'affectation.</p>
 
       <h3>Essayer toutes les affectations, sans les énumérer</h3>
@@ -89,11 +101,11 @@ def best(i, used):
       <p>En mode <strong>diffusion</strong>, chaque instruction est reçue par tous les robots de la région. Un robot avance d'une case dans la direction demandée si cette case n'est pas un mur ; sinon, il ne bouge pas. Un robot déjà dans un abri n'y est pas protégé : il en ressort s'il peut avancer. Il faut que tous les robots soient dans un abri au même moment, après la dernière instruction.</p>
 
       <h3>Ce que l'on peut faire avec une seule commande</h3>
-      <p>Les murs sont le seul moyen de faire bouger certains robots et pas d'autres. Dans la séquence de l'énoncé pour la première région, la première instruction (droite) déplace les deux robots de droite, tandis que celui de gauche reste bloqué par le mur qui le borde. La figure&nbsp;2 permet d'envoyer soi-même des instructions et de suivre leur effet. Elle peut aussi rejouer une séquence la plus courte, calculée par la méthode décrite plus bas.</p>
+      <p>Les murs sont le seul moyen de faire bouger certains robots et pas d'autres. Dans la séquence de l'énoncé pour la première région, la première instruction (droite) déplace les deux robots de droite, tandis que celui de gauche reste bloqué par le mur qui le borde. La figure&nbsp;4 permet d'envoyer soi-même des instructions et de suivre leur effet. Elle peut aussi rejouer une séquence la plus courte, calculée par la méthode décrite plus bas.</p>
 
       <figure class="figure wide" id="fig-broadcast">
         <div class="stage"></div>
-        <figcaption><b>Figure 2.</b> Le mode diffusion sur les régions de l'exemple. Chaque instruction est envoyée à tous les robots ; ceux qu'un mur a empêchés d'avancer lors de la dernière instruction sont entourés de rouge. Les traits clairs retracent le chemin parcouru par chaque robot. L'estimation affichée est celle qu'utilise la recherche A*.</figcaption>
+        <figcaption><b>Figure 4.</b> Le mode diffusion sur les régions de l'exemple. Chaque instruction est envoyée à tous les robots ; ceux qu'un mur a empêchés d'avancer lors de la dernière instruction sont entourés de rouge. Les traits clairs retracent le chemin parcouru par chaque robot. L'estimation affichée est celle qu'utilise la recherche A*.</figcaption>
       </figure>
 
       <p>On peut obtenir facilement une borne inférieure. Une instruction rapproche chaque robot de son abri d'au plus une case. Il faut donc au moins autant d'instructions que la plus grande des distances entre un robot et son abri, soit 12 pour la première région. Mais 12 ne suffisent pas : les robots ont besoin de directions différentes à des moments différents, et il faut des instructions supplémentaires pour que les murs les séparent. La réponse est 21.</p>
@@ -132,21 +144,24 @@ while queue:
 </code></pre>
       <p>Le dictionnaire <code>best</code> garde, pour chaque état rencontré, le plus petit nombre d'instructions connu pour l'atteindre. Quand on trouve un chemin plus court vers un état déjà placé dans la file, on n'en retire pas l'ancienne entrée : on en ajoute une nouvelle. L'ancienne sera ignorée lorsqu'elle sortira, grâce au test <code>count &gt; best[state]</code>. Un état est final quand l'estimation vaut 0, c'est-à-dire quand chaque robot est sur un abri. Le cas de deux robots sur le même abri ne peut pas se produire, puisque chacun reste dans son compartiment. La fonction <code>step</code> renvoie la case voisine dans la direction demandée, ou la case elle-même si un mur est en travers.</p>
 
+      <h3>Voir l'espace des états</h3>
+      <p>Avec deux robots seulement, l'espace des états tient dans un tableau. La figure&nbsp;5 reprend les deux premiers compartiments de la première région de l'exemple, de 17 cases chacun. Chaque ligne du tableau correspond à une case du premier compartiment, chaque colonne à une case du second, et chaque case du tableau à un état : 17&nbsp;×&nbsp;17&nbsp;=&nbsp;289 en tout. Les cases de chaque compartiment sont rangées par distance croissante à l'abri, si bien que l'état final, les deux robots à l'abri, est la case en haut à gauche ; les nombres en marge donnent ces distances.</p>
+      <p>Avec le parcours en largeur, les états découverts s'étendent dans toutes les directions, y compris vers le bas et la droite du tableau, où les robots s'éloignent de leurs abris. Il rencontre les 279 états accessibles avant d'atteindre l'état final. Avec A*, l'exploration reste concentrée le long d'un chemin vers le coin supérieur gauche : environ 70 états rencontrés. Les deux trouvent une séquence de 12 instructions, alors que chaque robot, seul, en demanderait 8.</p>
+
+      <figure class="figure wide" id="fig-states">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> L'espace des états de deux robots. Chaque clic retire un état de la file (parcours en largeur) ou de la file de priorité (A*) et y ajoute ses successeurs. Survoler ou toucher une case du tableau affiche l'état correspondant sur la carte. À la fin, le chemin trouvé est coloré en or.</figcaption>
+      </figure>
+
       <h3>Combien d'états A* évite-t-il&nbsp;?</h3>
-      <p>Sur la première région de l'exemple, le parcours en largeur rencontre environ 2&nbsp;750 états, et A* 178. Sur l'entrée utilisée pour écrire cette page, la différence décide de la faisabilité :</p>
-      <div style="overflow-x:auto">
-      <table class="codes">
-        <thead><tr><th style="text-align:right">Robots</th><th style="text-align:right">Cases par compartiment</th><th style="text-align:right">États possibles</th><th style="text-align:right">Parcours en largeur</th><th style="text-align:right">A*</th></tr></thead>
-        <tbody>
-          <tr><td class="n">4</td><td class="n">31</td><td class="n">9,2 × 10<sup>5</sup></td><td class="n">485 985</td><td class="n">6 722</td></tr>
-          <tr><td class="n">12</td><td class="n">17</td><td class="n">5,8 × 10<sup>14</sup></td><td class="n">&gt; 5 000 000</td><td class="n">121 351</td></tr>
-          <tr><td class="n">5</td><td class="n">31</td><td class="n">2,9 × 10<sup>7</sup></td><td class="n">&gt; 5 000 000</td><td class="n">47 805</td></tr>
-          <tr><td class="n">3</td><td class="n">127</td><td class="n">2,0 × 10<sup>6</sup></td><td class="n">909 091</td><td class="n">39 998</td></tr>
-          <tr><td class="n">2</td><td class="n">1 151</td><td class="n">1,3 × 10<sup>6</sup></td><td class="n">961 256</td><td class="n">139 863</td></tr>
-        </tbody>
-      </table>
-      </div>
-      <p>Les deux dernières colonnes donnent le nombre d'états mémorisés dans <code>best</code> ; « &gt; 5&nbsp;000&nbsp;000 » signale une recherche arrêtée avant d'avoir abouti. Avec A*, les cinq régions sont résolues en une seconde environ. L'estimation n'est pourtant pas très précise : sur la première région de l'exemple, elle annonce au départ 12 instructions alors qu'il en faut 21. Elle suffit cependant à écarter la plupart des états qui éloignent les robots de leurs abris.</p>
+      <p>Sur la première région de l'exemple, le parcours en largeur rencontre environ 2&nbsp;750 états, et A* 178. Sur l'entrée utilisée pour écrire cette page, la différence décide de la faisabilité. La figure&nbsp;6 compare, pour chacune de ses cinq régions, le nombre d'états mémorisés par les deux méthodes. Le nombre d'états possibles, produit des tailles des compartiments, va de 9,2&nbsp;×&nbsp;10<sup>5</sup> pour 4 robots dans des compartiments de 31 cases à 5,8&nbsp;×&nbsp;10<sup>14</sup> pour 12 robots dans des compartiments de 17 cases.</p>
+
+      <figure class="figure" id="fig-cost">
+        <div class="stage"></div>
+        <figcaption><b>Figure 6.</b> Nombre d'états mémorisés dans <code>best</code> pour chaque région de l'entrée utilisée ici. L'échelle est logarithmique : chaque graduation multiplie par dix. Les barres claires signalent un parcours en largeur arrêté après 5&nbsp;000&nbsp;000 états sans avoir abouti.</figcaption>
+      </figure>
+
+      <p>Avec A*, les cinq régions sont résolues en une seconde environ. L'estimation n'est pourtant pas très précise : sur la première région de l'exemple, elle annonce au départ 12 instructions alors qu'il en faut 21. Elle suffit cependant à écarter la plupart des états qui éloignent les robots de leurs abris.</p>
 
       <h3>Généraliser plutôt que dupliquer</h3>
       <p>La partie&nbsp;2 réutilise <code>parse</code>, <code>find</code> et <code>distances</code>. Cette dernière a seulement été étendue à plusieurs cases de départ, ce qui ne change rien pour la partie&nbsp;1. La partie&nbsp;2 ajoute <code>step</code>, qui décrit l'effet d'une instruction sur une case, et <code>broadcast_moves</code>, la recherche elle-même.</p>
@@ -316,7 +331,11 @@ if __name__ == "__main__":
       <h3>Un robot sans abri accessible</h3>
       <p>Si un robot ne peut atteindre aucun abri libre, ou s'il y a moins d'abris que de robots, aucune réponse n'existe ; les deux parties lèvent une <code>ValueError</code> au lieu de renvoyer une valeur fausse.</p>
       <h3>Une région sans solution en mode diffusion</h3>
-      <p>Même quand chaque robot peut atteindre son abri, il peut n'exister aucune séquence commune. Prenons deux compartiments de deux cases : dans le premier, l'abri est à gauche du robot ; dans le second, à droite. L'instruction gauche place le premier robot sur son abri et laisse le second contre son mur, à l'opposé du sien ; l'instruction droite fait l'inverse. Les instructions haut et bas n'ont aucun effet. Les deux robots ne sont jamais à l'abri en même temps. A* finit alors par vider sa file, puisque les états accessibles sont en nombre fini, et la fonction lève une <code>ValueError</code>. Un test vérifie ce cas.</p>
+      <p>Même quand chaque robot peut atteindre son abri, il peut n'exister aucune séquence commune. Prenons deux compartiments de deux cases : dans le premier, l'abri est à gauche du robot ; dans le second, à droite. L'instruction gauche place le premier robot sur son abri et laisse le second contre son mur, à l'opposé du sien ; l'instruction droite fait l'inverse. Les instructions haut et bas n'ont aucun effet. Les deux robots ne sont jamais à l'abri en même temps ; la figure&nbsp;7 permet de s'en convaincre. A* finit alors par vider sa file, puisque les états accessibles sont en nombre fini, et la fonction lève une <code>ValueError</code>. Un test vérifie ce cas.</p>
+      <figure class="figure" id="fig-impossible">
+        <div class="stage"></div>
+        <figcaption><b>Figure 7.</b> Deux compartiments de deux cases. Gauche et droite mettent alternativement l'un ou l'autre robot à l'abri, jamais les deux.</figcaption>
+      </figure>
       <h3>Des robots déjà à l'abri ou absents</h3>
       <p>Si tous les robots sont déjà sur des abris, l'état de départ est final et la réponse vaut 0 pour cette région, ce qui annule le produit. Il en va de même pour une région sans robot. L'énoncé ne contient pas de tels cas, mais le code les traite sans erreur.</p>
       <h3>Des robots qui partagent un compartiment</h3>
@@ -328,7 +347,7 @@ if __name__ == "__main__":
       <p>Vous pouvez coller ici vos propres régions, séparées par des lignes vides. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée. Le tableau donne, pour chaque région, les valeurs des deux parties et le nombre d'états rencontrés par A*. Une séquence la plus courte est donnée pour chaque région. Le nombre d'états peut différer légèrement de celui de la version Python, car les deux files de priorité ne départagent pas les égalités de la même façon.</p>
       <figure class="figure" id="fig-try">
         <div class="stage"></div>
-        <figcaption><b>Figure 3.</b> Les deux parties appliquées aux régions saisies, et une séquence d'instructions la plus courte pour la partie&nbsp;2.</figcaption>
+        <figcaption><b>Figure 8.</b> Les deux parties appliquées aux régions saisies, et une séquence d'instructions la plus courte pour la partie&nbsp;2.</figcaption>
       </figure>
 
       <h2 id="exercices">Pour aller plus loin</h2>
