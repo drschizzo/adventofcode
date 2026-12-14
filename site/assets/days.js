@@ -87,5 +87,14 @@ window.AOC = {
         en: "Recovering the shape of the damaged traces of a circuit board by ruling out, tile by tile, the shapes that clash with the neighbouring tiles, until nothing changes any more; then repairing the whole board into a single loop, by forbidding any chain of traces to close too early.",
       },
     },
+    {
+      day: 10,
+      stars: 2,
+      title: { fr: "L'étendue glacée", en: "Icy Expanse" },
+      summary: {
+        fr: "Mettre chaque robot à l'abri par son plus court chemin, en choisissant l'abri de chacun par programmation dynamique ; puis envoyer les mêmes instructions à tous les robots, et chercher la séquence la plus courte dans l'espace de leurs positions avec A*.",
+        en: "Sending each robot to a shelter along its shortest path, choosing each one's shelter by dynamic programming; then sending the same instructions to every robot, and finding the shortest sequence in the space of their positions with A*.",
+      },
+    },
   ],
 };

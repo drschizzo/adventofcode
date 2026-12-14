@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 10 · L'étendue glacée — Advent of Code 2026</title>
+  <meta name="description" content="Mettre des robots à l'abri dans des labyrinthes, un robot à la fois puis tous ensemble : parcours en largeur, affectation, recherche A* dans l'espace des états. Explication pas à pas de la solution du jour 10.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="10">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 10 · 10 décembre 2026</p>
+    <h1>L'étendue glacée</h1>
+    <p class="original">Titre original : « Icy Expanse »</p>
+    <p class="lead">Des robots doivent rejoindre des abris à travers des labyrinthes. Dans la première partie, on les déplace un par un : chaque robot prend son plus court chemin, et le seul choix à faire est celui de l'abri attribué à chaque robot. Dans la seconde, chaque instruction est envoyée à tous les robots à la fois, et un robot qui rencontre un mur reste sur place. Il faut alors chercher une seule suite d'instructions qui convienne à tous. On la cherche dans l'espace des positions possibles de l'ensemble des robots, trop grand pour être exploré en entier ; une estimation simple de la distance restante permet de n'en visiter qu'une petite partie.</p>
+    <ul class="tags"><li>grilles</li><li>parcours en largeur</li><li>problème d'affectation</li><li>programmation dynamique</li><li>masques de bits</li><li>espace des états</li><li>A*</li><li>file de priorité</li><li>complexité</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>L'entrée contient plusieurs <strong>régions</strong>, séparées par des lignes vides. Chacune est une grille de cases : des cristaux (<code>#</code>), qui jouent le rôle de murs, des chemins (<code>.</code>), des robots (<code>@</code>, posés sur un chemin) et des abris (<code>S</code>). Une <strong>instruction</strong> est l'une des quatre directions : haut, bas, gauche ou droite. Un robot ne peut aller que sur un chemin ou un abri, et deux robots ne peuvent pas occuper la même case.</p>
+      <ul>
+        <li><strong>Partie 1.</strong> Chaque instruction est adressée à un seul robot. Pour chaque région, on cherche le plus petit nombre d'instructions qui place chaque robot dans un abri différent.</li>
+        <li><strong>Partie 2.</strong> Chaque instruction est adressée à tous les robots de la région en même temps ; ceux qui ne peuvent pas avancer dans la direction demandée restent sur place. On cherche le plus petit nombre d'instructions après lequel tous les robots sont dans un abri au même moment.</li>
+      </ul>
+      <p>Dans les deux cas, la réponse est le produit des valeurs obtenues pour chaque région.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>Regardons d'abord la forme des régions. Dans la première région de l'exemple, des colonnes de murs complètes la coupent en trois parties qui ne communiquent pas. Appelons-les <strong>compartiments</strong>. Chacun contient exactement un robot et un abri. Les deux autres régions de l'exemple sont construites de la même manière, et c'est aussi le cas de toutes les régions de l'entrée utilisée pour écrire cette page.</p>
+      <p>Les compartiments ont une seconde propriété. Comptons, dans l'un d'eux, les cases ouvertes et les passages entre deux cases ouvertes voisines : le premier compartiment de l'exemple a 17 cases et 16 passages. Un ensemble de cases reliées de proche en proche, avec une case de plus que de passages, ne contient aucune boucle : c'est un <strong>arbre</strong>. On parle aussi de labyrinthe <em>parfait</em>. Entre deux cases, il existe alors un seul chemin qui ne repasse pas deux fois par la même case. Tous les compartiments de l'exemple et de l'entrée sont des arbres.</p>
+      <p>La figure&nbsp;1 montre les trois régions de l'exemple, avec le plus court chemin de chaque robot vers son abri. Pour la première, on retrouve les trajets de l'énoncé : 8, 8 et 12 instructions, soit 28.</p>
+
+      <figure class="figure wide" id="fig-paths">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Les trois régions de l'exemple. Les compartiments sont colorés en alternance ; le trait rouge est le plus court chemin de chaque robot vers l'abri qui lui est attribué.</figcaption>
+      </figure>
+
+      <h2 id="distances" data-toc="Le plus court chemin d'un robot">Le plus court chemin d'un robot</h2>
+      <p>Commençons par un seul robot. Pour connaître le nombre d'instructions qu'il lui faut pour atteindre chaque case, on effectue un <strong>parcours en largeur</strong> (<em>breadth-first search</em>, ou BFS). On part de la case du robot, à distance 0. On visite ensuite ses voisines ouvertes, à distance 1, puis les voisines de celles-ci qui n'ont pas encore été vues, à distance 2, et ainsi de suite. Les cases sont rangées dans une <strong>file d'attente</strong> : une liste où l'on ajoute à la fin et où l'on retire au début. Les cases sont donc traitées dans l'ordre de leur distance, et chacune reçoit la plus petite distance possible dès sa première visite.</p>
+<pre><code class="language-python">
+def distances(region, *starts):
+    dist = {start: 0 for start in starts}
+    queue = deque(starts)
+    while queue:
+        r, c = queue.popleft()
+        for dr, dc in STEPS:
+            nxt = (r + dr, c + dc)
+            if (0 &lt;= nxt[0] &lt; len(region) and 0 &lt;= nxt[1] &lt; len(region[nxt[0]])
+                    and region[nxt[0]][nxt[1]] != WALL and nxt not in dist):
+                dist[nxt] = dist[r, c] + 1
+                queue.append(nxt)
+    return dist
+</code></pre>
+      <p>La fonction accepte plusieurs cases de départ (<code>*starts</code> rassemble tous les arguments dans un tuple). Elle calcule alors, pour chaque case, la distance à la plus proche d'entre elles. La partie&nbsp;1 ne s'en sert qu'avec un départ ; la partie&nbsp;2 en aura besoin avec plusieurs. Le dictionnaire <code>dist</code> sert à la fois de résultat et de liste des cases déjà vues. Une case absente du dictionnaire n'est pas accessible depuis le départ.</p>
+
+      <h2 id="affectation" data-toc="Quel abri pour quel robot">Quel abri pour quel robot&nbsp;?</h2>
+      <p>Avec plusieurs robots, une question apparaît : l'énoncé ne dit pas quel abri revient à quel robot. Il demande seulement que chacun finisse dans un abri différent. Les robots sont donc <em>interchangeables</em>, et il faut choisir une <strong>affectation</strong>, c'est-à-dire un abri distinct par robot.</p>
+      <p>Chaque instruction déplace un seul robot d'une case. Un robot qui finit dans l'abri <var>j</var> a donc reçu au moins autant d'instructions que sa distance à cet abri. Pour une affectation donnée, le total ne peut pas être inférieur à la somme de ces distances, et la réponse est au moins la plus petite de ces sommes sur toutes les affectations.</p>
+      <p>Est-elle toujours atteinte&nbsp;? C'est le cas si les robots peuvent suivre leurs plus courts chemins sans se gêner. Sur l'exemple et sur l'entrée, la question ne se pose pas : chaque robot est seul dans son compartiment, aucun autre ne peut se trouver sur son chemin. Si deux robots partageaient un couloir, un argument d'échange suggère qu'on ne perdrait rien : quand un robot doit traverser la case d'un autre, c'est l'autre qui peut poursuivre le trajet, puisque les robots sont interchangeables. Nous n'en donnerons pas de preuve complète ici. Pour s'en assurer sur les données du jour, une recherche exhaustive qui déplace réellement les robots un par un, sans jamais les superposer, a été lancée sur les trois régions de l'exemple et sur quatre des cinq régions de l'entrée. Elle trouve chaque fois la même valeur que l'affectation.</p>
+
+      <h3>Essayer toutes les affectations, sans les énumérer</h3>
+      <p>Avec <var>R</var> robots et autant d'abris, il existe <var>R</var>! affectations, soit près de 480 millions pour 12 robots. On évite de les énumérer en traitant les robots l'un après l'autre. Pour le robot <var>i</var>, la seule chose qui compte, parmi les choix déjà faits pour les robots précédents, est l'<em>ensemble</em> des abris pris, et non l'ordre dans lequel ils l'ont été. La meilleure façon de placer les robots <var>i</var>, <var>i</var>&nbsp;+&nbsp;1, … ne dépend que de <var>i</var> et de cet ensemble. On calcule cette valeur une seule fois pour chaque paire, et on la réutilise ensuite : c'est la <strong>programmation dynamique</strong>.</p>
+      <p>L'ensemble des abris pris est représenté par un <strong>masque de bits</strong> : un entier dont le bit <var>j</var> vaut 1 si l'abri <var>j</var> est pris. <code>used &gt;&gt; j &amp; 1</code> lit ce bit, <code>used | 1 &lt;&lt; j</code> le met à 1. Le décorateur <code>@cache</code> mémorise le résultat de <code>best</code> pour chaque paire d'arguments déjà rencontrée.</p>
+<pre><code class="language-python">
+cost = [[distances(region, robot).get(s) for s in shelters] for robot in robots]
+
+@cache
+def best(i, used):
+    if i == len(robots):
+        return 0
+    options = [cost[i][j] + best(i + 1, used | 1 &lt;&lt; j)
+               for j in range(len(shelters))
+               if not used &gt;&gt; j &amp; 1 and cost[i][j] is not None]
+    return min(options, default=float("inf"))
+</code></pre>
+      <p>Un abri inaccessible a un coût <code>None</code> et n'est pas proposé. Si aucune affectation ne convient, <code>best(0, 0)</code> vaut l'infini et la fonction lève une erreur. Avec 12 robots et 12 abris, il y a au plus 12&nbsp;×&nbsp;2<sup>12</sup>, soit environ 49&nbsp;000 paires (<var>i</var>,&nbsp;<code>used</code>), au lieu de 480 millions d'affectations.</p>
+      <p>Sur les données du jour, ce calcul est plus général que nécessaire : chaque robot n'atteint qu'un abri, celui de son compartiment, et la réponse est simplement la somme des distances. On garde pourtant la version générale, qui ne suppose rien de la forme des régions. Sur l'exemple, elle donne 28, 36 et 48, dont le produit est 48&nbsp;384.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : une instruction pour tous</h2>
+      <p>En mode <strong>diffusion</strong>, chaque instruction est reçue par tous les robots de la région. Un robot avance d'une case dans la direction demandée si cette case n'est pas un mur ; sinon, il ne bouge pas. Un robot déjà dans un abri n'y est pas protégé : il en ressort s'il peut avancer. Il faut que tous les robots soient dans un abri au même moment, après la dernière instruction.</p>
+
+      <h3>Ce que l'on peut faire avec une seule commande</h3>
+      <p>Les murs sont le seul moyen de faire bouger certains robots et pas d'autres. Dans la séquence de l'énoncé pour la première région, la première instruction (droite) déplace les deux robots de droite, tandis que celui de gauche reste bloqué par le mur qui le borde. La figure&nbsp;2 permet d'envoyer soi-même des instructions et de suivre leur effet. Elle peut aussi rejouer une séquence la plus courte, calculée par la méthode décrite plus bas.</p>
+
+      <figure class="figure wide" id="fig-broadcast">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Le mode diffusion sur les régions de l'exemple. Chaque instruction est envoyée à tous les robots ; ceux qu'un mur a empêchés d'avancer lors de la dernière instruction sont entourés de rouge. Les traits clairs retracent le chemin parcouru par chaque robot. L'estimation affichée est celle qu'utilise la recherche A*.</figcaption>
+      </figure>
+
+      <p>On peut obtenir facilement une borne inférieure. Une instruction rapproche chaque robot de son abri d'au plus une case. Il faut donc au moins autant d'instructions que la plus grande des distances entre un robot et son abri, soit 12 pour la première région. Mais 12 ne suffisent pas : les robots ont besoin de directions différentes à des moments différents, et il faut des instructions supplémentaires pour que les murs les séparent. La réponse est 21.</p>
+
+      <h3>L'espace des états</h3>
+      <p>Pour chercher la séquence la plus courte, on considère la région entière comme un seul système. Son <strong>état</strong> est le tuple des positions de tous les robots. Une instruction transforme un état en un autre, sans ambiguïté : chaque robot avance ou reste en place. Depuis chaque état partent donc quatre flèches, une par instruction, et ces états et ces flèches forment un graphe. On y cherche le plus court chemin de l'état de départ vers un état où chaque robot est sur un abri.</p>
+      <p>C'est encore un problème de plus court chemin, et le parcours en largeur s'applique tel quel, sur les états au lieu des cases. Il trouve bien 21, 16 et 34 pour les régions de l'exemple. Le nombre d'états, en revanche, pose problème. Avec des compartiments de <var>n</var> cases et <var>R</var> robots, il peut y en avoir jusqu'à <var>n</var><sup><var>R</var></sup>. Pour la région de l'entrée qui a 12 robots dans des compartiments de 17 cases, cela fait 17<sup>12</sup>, environ 5,8&nbsp;×&nbsp;10<sup>14</sup>. Le parcours en largeur en a mémorisé plus de cinq millions en une vingtaine de secondes, sans avoir trouvé la réponse ; il a été arrêté là.</p>
+
+      <h3>Explorer d'abord ce qui semble prometteur : A*</h3>
+      <p>Le parcours en largeur explore les états par nombre d'instructions croissant, dans toutes les directions à la fois, y compris celles qui éloignent les robots de leurs abris. L'algorithme <strong>A*</strong> (prononcé « A étoile ») corrige cela. Pour chaque état, il additionne deux nombres :</p>
+      <ul>
+        <li><var>g</var>, le nombre d'instructions déjà envoyées pour y arriver ;</li>
+        <li><var>h</var>, une <strong>estimation</strong> du nombre d'instructions qu'il reste à envoyer.</li>
+      </ul>
+      <p>Il explore toujours en premier l'état dont la somme <var>g</var>&nbsp;+&nbsp;<var>h</var> est la plus petite. Comme estimation, on reprend la borne inférieure vue plus haut : la plus grande distance entre un robot et un abri de son compartiment. On la calcule à l'avance pour chaque robot, par un parcours en largeur qui part de tous les abris à la fois ; c'est pour cela que <code>distances</code> accepte plusieurs départs.</p>
+      <p>Cette estimation a deux propriétés qui garantissent le résultat.</p>
+      <ul>
+        <li>Elle n'est jamais supérieure au vrai nombre d'instructions restantes : chaque instruction diminue la distance de chaque robot d'au plus 1. On dit qu'elle est <strong>admissible</strong>.</li>
+        <li>Pour la même raison, elle diminue d'au plus 1 d'un état au suivant : on dit qu'elle est <strong>cohérente</strong>. Avec une estimation cohérente, A* atteint chaque état pour la première fois par un chemin le plus court. Le premier état final qu'il retire de la file est donc atteint en un nombre minimal d'instructions.</li>
+      </ul>
+      <p>Pour retirer à chaque étape l'état de plus petite somme, on utilise une <strong>file de priorité</strong>. Le module <code>heapq</code> en fournit une : une liste organisée en <em>tas</em>, dont le plus petit élément s'obtient en temps logarithmique. On y place des triplets (<var>g</var>&nbsp;+&nbsp;<var>h</var>, <var>g</var>, état), comparés d'abord par leur premier élément.</p>
+<pre><code class="language-python">
+best = {robots: 0}
+queue = [(estimate(robots), 0, robots)]
+while queue:
+    _, count, state = heapq.heappop(queue)
+    if count &gt; best[state]:
+        continue  # a shorter way to this state was found after it was queued
+    if estimate(state) == 0:
+        return count
+    for move in STEPS:
+        following = tuple(step(region, tile, move) for tile in state)
+        if count + 1 &lt; best.get(following, count + 2):
+            best[following] = count + 1
+            heapq.heappush(queue, (count + 1 + estimate(following), count + 1, following))
+</code></pre>
+      <p>Le dictionnaire <code>best</code> garde, pour chaque état rencontré, le plus petit nombre d'instructions connu pour l'atteindre. Quand on trouve un chemin plus court vers un état déjà placé dans la file, on n'en retire pas l'ancienne entrée : on en ajoute une nouvelle. L'ancienne sera ignorée lorsqu'elle sortira, grâce au test <code>count &gt; best[state]</code>. Un état est final quand l'estimation vaut 0, c'est-à-dire quand chaque robot est sur un abri. Le cas de deux robots sur le même abri ne peut pas se produire, puisque chacun reste dans son compartiment. La fonction <code>step</code> renvoie la case voisine dans la direction demandée, ou la case elle-même si un mur est en travers.</p>
+
+      <h3>Combien d'états A* évite-t-il&nbsp;?</h3>
+      <p>Sur la première région de l'exemple, le parcours en largeur rencontre environ 2&nbsp;750 états, et A* 178. Sur l'entrée utilisée pour écrire cette page, la différence décide de la faisabilité :</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th style="text-align:right">Robots</th><th style="text-align:right">Cases par compartiment</th><th style="text-align:right">États possibles</th><th style="text-align:right">Parcours en largeur</th><th style="text-align:right">A*</th></tr></thead>
+        <tbody>
+          <tr><td class="n">4</td><td class="n">31</td><td class="n">9,2 × 10<sup>5</sup></td><td class="n">485 985</td><td class="n">6 722</td></tr>
+          <tr><td class="n">12</td><td class="n">17</td><td class="n">5,8 × 10<sup>14</sup></td><td class="n">&gt; 5 000 000</td><td class="n">121 351</td></tr>
+          <tr><td class="n">5</td><td class="n">31</td><td class="n">2,9 × 10<sup>7</sup></td><td class="n">&gt; 5 000 000</td><td class="n">47 805</td></tr>
+          <tr><td class="n">3</td><td class="n">127</td><td class="n">2,0 × 10<sup>6</sup></td><td class="n">909 091</td><td class="n">39 998</td></tr>
+          <tr><td class="n">2</td><td class="n">1 151</td><td class="n">1,3 × 10<sup>6</sup></td><td class="n">961 256</td><td class="n">139 863</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Les deux dernières colonnes donnent le nombre d'états mémorisés dans <code>best</code> ; « &gt; 5&nbsp;000&nbsp;000 » signale une recherche arrêtée avant d'avoir abouti. Avec A*, les cinq régions sont résolues en une seconde environ. L'estimation n'est pourtant pas très précise : sur la première région de l'exemple, elle annonce au départ 12 instructions alors qu'il en faut 21. Elle suffit cependant à écarter la plupart des états qui éloignent les robots de leurs abris.</p>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>La partie&nbsp;2 réutilise <code>parse</code>, <code>find</code> et <code>distances</code>. Cette dernière a seulement été étendue à plusieurs cases de départ, ce qui ne change rien pour la partie&nbsp;1. La partie&nbsp;2 ajoute <code>step</code>, qui décrit l'effet d'une instruction sur une case, et <code>broadcast_moves</code>, la recherche elle-même.</p>
+      <p>Elle fait aussi une hypothèse que la partie&nbsp;1 ne faisait pas. L'énoncé interdit à deux robots d'occuper la même case, mais il ne dit pas ce qui se passe, en mode diffusion, quand deux robots voisins reçoivent une instruction qui les ferait se rencontrer. Plutôt que de choisir une règle, <code>broadcast_moves</code> vérifie que chaque robot est seul dans son compartiment, et lève une erreur dans le cas contraire.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties.</p>
+      <div class="code-file">days/day10/solution.py</div>
+<!-- code:days/day10/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 10: Icy Expanse."""
+
+import heapq
+import sys
+from collections import deque
+from functools import cache
+from math import prod
+from pathlib import Path
+
+WALL, ROBOT, SHELTER = "#", "@", "S"
+STEPS = ((-1, 0), (1, 0), (0, -1), (0, 1))  # up, down, left, right
+
+
+def parse(text):
+    """The regions, each a list of rows. Regions are separated by blank lines."""
+    return [block.split("\n") for block in text.strip().split("\n\n")]
+
+
+def find(region, tile):
+    """The (row, column) of every occurrence of `tile`, in reading order."""
+    return [(r, c) for r, row in enumerate(region) for c, t in enumerate(row) if t == tile]
+
+
+def distances(region, *starts):
+    """Breadth-first search: the fewest moves from the nearest of `starts` to
+    every reachable tile.
+
+    Other robots are ignored: they are not obstacles for the count (see `fewest_moves`).
+    """
+    dist = {start: 0 for start in starts}
+    queue = deque(starts)
+    while queue:
+        r, c = queue.popleft()
+        for dr, dc in STEPS:
+            nxt = (r + dr, c + dc)
+            if (0 &lt;= nxt[0] &lt; len(region) and 0 &lt;= nxt[1] &lt; len(region[nxt[0]])
+                    and region[nxt[0]][nxt[1]] != WALL and nxt not in dist):
+                dist[nxt] = dist[r, c] + 1
+                queue.append(nxt)
+    return dist
+
+
+def fewest_moves(region):
+    """The fewest instructions that put every robot on its own shelter.
+
+    Robots are interchangeable, so this is an assignment problem: give each
+    robot a distinct shelter so that the sum of the distances is smallest.
+    When the chosen paths cross, the robots can exchange their roles where
+    they meet, which keeps the total unchanged; collisions never cost more.
+
+    Robots are handled one after the other; `used` is a bit mask of the
+    shelters already taken. There are at most 2^shelters masks per robot.
+    """
+    robots, shelters = find(region, ROBOT), find(region, SHELTER)
+    if len(shelters) &lt; len(robots):
+        raise ValueError("fewer shelters than robots")
+    cost = [[distances(region, robot).get(s) for s in shelters] for robot in robots]
+
+    @cache
+    def best(i, used):
+        if i == len(robots):
+            return 0
+        options = [cost[i][j] + best(i + 1, used | 1 &lt;&lt; j)
+                   for j in range(len(shelters))
+                   if not used &gt;&gt; j &amp; 1 and cost[i][j] is not None]
+        return min(options, default=float("inf"))
+
+    total = best(0, 0)
+    if total == float("inf"):
+        raise ValueError("some robot cannot reach a free shelter")
+    return total
+
+
+def step(region, tile, move):
+    """Where a robot on `tile` ends up after one instruction: the next tile,
+    or the same one if a crystal is in the way."""
+    r, c = tile[0] + move[0], tile[1] + move[1]
+    return tile if region[r][c] == WALL else (r, c)
+
+
+def broadcast_moves(region):
+    """The fewest broadcast instructions that put every robot on a shelter.
+
+    A state is the tuple of all robot positions; an instruction moves the whole
+    tuple at once. We search this space with A*: states are explored by
+    increasing `instructions so far + estimate of what remains`. The estimate
+    is the largest distance between a robot and its nearest shelter. One
+    instruction brings each robot at most one tile closer, so the estimate
+    never exceeds the true remaining count, and the first finished state taken
+    from the queue is an optimal one.
+
+    The robots must not be able to meet: each one has to be alone in its part
+    of the region, which is the case in the puzzle.
+    """
+    robots = tuple(find(region, ROBOT))
+    remaining = []
+    for robot in robots:
+        reachable = distances(region, robot)
+        if sum(region[r][c] == ROBOT for r, c in reachable) &gt; 1:
+            raise ValueError("two robots share a part of the region")
+        shelters = [tile for tile in reachable if region[tile[0]][tile[1]] == SHELTER]
+        if not shelters:
+            raise ValueError("some robot cannot reach a shelter")
+        remaining.append(distances(region, *shelters))
+
+    def estimate(state):
+        return max((remaining[i][tile] for i, tile in enumerate(state)), default=0)
+
+    best = {robots: 0}
+    queue = [(estimate(robots), 0, robots)]
+    while queue:
+        _, count, state = heapq.heappop(queue)
+        if count &gt; best[state]:
+            continue  # a shorter way to this state was found after it was queued
+        if estimate(state) == 0:
+            return count
+        for move in STEPS:
+            following = tuple(step(region, tile, move) for tile in state)
+            if count + 1 &lt; best.get(following, count + 2):
+                best[following] = count + 1
+                heapq.heappush(queue, (count + 1 + estimate(following), count + 1, following))
+    raise ValueError("no instruction sequence puts every robot on a shelter")
+
+
+def part1(regions):
+    return prod(fewest_moves(region) for region in regions)
+
+
+def part2(regions):
+    return prod(broadcast_moves(region) for region in regions)
+
+
+def main():
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else Path(__file__).parents[2] / "inputs" / "day10.txt"
+    regions = parse(path.read_text())
+    print("Part 1:", part1(regions))
+    print("Part 2:", part2(regions))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day10.txt</code> :</p>
+<pre><code>python3 days/day10/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>La <strong>complexité</strong> d'un algorithme décrit comment son temps de calcul croît avec la taille de l'entrée ; on la note <var>O</var>(…) en ne gardant que le terme qui domine. Pour une région, notons <var>N</var> le nombre de cases, <var>R</var> le nombre de robots et <var>S</var> le nombre d'abris.</p>
+      <ul>
+        <li><strong>Parcours en largeur.</strong> Chaque case entre au plus une fois dans la file et examine quatre voisines : <var>O</var>(<var>N</var>) en temps et en mémoire.</li>
+        <li><strong>Partie 1.</strong> Un parcours par robot, soit <var>O</var>(<var>R</var>&nbsp;×&nbsp;<var>N</var>), puis la programmation dynamique : au plus <var>R</var>&nbsp;×&nbsp;2<sup><var>S</var></sup> paires (<var>i</var>,&nbsp;<code>used</code>), chacune examinant <var>S</var> abris, soit <var>O</var>(<var>R</var>&nbsp;×&nbsp;<var>S</var>&nbsp;×&nbsp;2<sup><var>S</var></sup>). Ce terme exponentiel reste modeste pour une douzaine d'abris ; au-delà de 25 ou 30, il faudrait un algorithme d'affectation polynomial, comme l'algorithme hongrois.</li>
+        <li><strong>Partie 2.</strong> Chaque état exploré coûte <var>O</var>(<var>R</var>) par instruction, pour calculer le suivant et son estimation, plus une opération sur le tas, en <var>O</var>(log <var>E</var>) si <var>E</var> états y sont rangés. Le nombre d'états peut atteindre le produit des tailles des compartiments, qui croît exponentiellement avec le nombre de robots. A* ne change pas ce pire cas, mais il réduit fortement le nombre d'états visités en pratique, comme le montre le tableau ci-dessus. La mémoire est dominée par le dictionnaire <code>best</code> et par le tas, proportionnels au nombre d'états rencontrés.</li>
+      </ul>
+      <p>Sur l'entrée utilisée ici, la partie&nbsp;1 est immédiate et la partie&nbsp;2 prend environ une seconde.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Un robot sans abri accessible</h3>
+      <p>Si un robot ne peut atteindre aucun abri libre, ou s'il y a moins d'abris que de robots, aucune réponse n'existe ; les deux parties lèvent une <code>ValueError</code> au lieu de renvoyer une valeur fausse.</p>
+      <h3>Une région sans solution en mode diffusion</h3>
+      <p>Même quand chaque robot peut atteindre son abri, il peut n'exister aucune séquence commune. Prenons deux compartiments de deux cases : dans le premier, l'abri est à gauche du robot ; dans le second, à droite. L'instruction gauche place le premier robot sur son abri et laisse le second contre son mur, à l'opposé du sien ; l'instruction droite fait l'inverse. Les instructions haut et bas n'ont aucun effet. Les deux robots ne sont jamais à l'abri en même temps. A* finit alors par vider sa file, puisque les états accessibles sont en nombre fini, et la fonction lève une <code>ValueError</code>. Un test vérifie ce cas.</p>
+      <h3>Des robots déjà à l'abri ou absents</h3>
+      <p>Si tous les robots sont déjà sur des abris, l'état de départ est final et la réponse vaut 0 pour cette région, ce qui annule le produit. Il en va de même pour une région sans robot. L'énoncé ne contient pas de tels cas, mais le code les traite sans erreur.</p>
+      <h3>Des robots qui partagent un compartiment</h3>
+      <p>La partie&nbsp;1 les gère : les distances ne tiennent pas compte des autres robots, ce qui suppose qu'ils peuvent toujours se céder le passage (voir plus haut). La partie&nbsp;2 refuse ce cas, faute de règle dans l'énoncé pour résoudre les collisions simultanées.</p>
+      <h3>Une région sans bordure</h3>
+      <p><code>distances</code> vérifie les limites de la grille, mais <code>step</code> suppose, comme toutes les régions de l'énoncé, qu'une ligne de murs entoure la région. Sans elle, un robot pourrait sortir de la grille en partie&nbsp;2.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici vos propres régions, séparées par des lignes vides. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée. Le tableau donne, pour chaque région, les valeurs des deux parties et le nombre d'états rencontrés par A*. Une séquence la plus courte est donnée pour chaque région. Le nombre d'états peut différer légèrement de celui de la version Python, car les deux files de priorité ne départagent pas les égalités de la même façon.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Les deux parties appliquées aux régions saisies, et une séquence d'instructions la plus courte pour la partie&nbsp;2.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Vérifier l'affectation.</strong> Écrivez une recherche exhaustive pour la partie&nbsp;1 : un état est l'ensemble des cases occupées, et une instruction déplace un seul robot vers une case libre. Comparez son résultat à celui de <code>fewest_moves</code> sur des régions où plusieurs robots partagent un couloir. Trouvez-vous un cas où les deux diffèrent&nbsp;?</li>
+        <li><strong>Retrouver la séquence.</strong> Modifiez <code>broadcast_moves</code> pour qu'elle renvoie aussi une séquence d'instructions la plus courte, en mémorisant pour chaque état l'état précédent et l'instruction utilisée. Vérifiez la séquence obtenue en la rejouant.</li>
+        <li><strong>Une meilleure estimation.</strong> Pour chaque paire de robots, calculez à l'avance le nombre exact d'instructions nécessaires pour mettre ces deux robots à l'abri ensemble, par un parcours en largeur sur les paires de positions. Prenez comme estimation le maximum sur toutes les paires. Est-elle encore admissible&nbsp;? Combien d'états A* rencontre-t-il avec elle&nbsp;?</li>
+        <li><strong>Chercher depuis les deux bouts.</strong> L'état final n'est pas unique, mais on peut partir de l'ensemble des états finaux et remonter les instructions. Quels sont les antécédents d'une case par l'instruction « gauche »&nbsp;? Écrivez une recherche bidirectionnelle et comparez-la à A*.</li>
+        <li><strong>D'où que l'on parte.</strong> Dans un seul compartiment, cherchez la plus courte séquence qui amène le robot à l'abri quelle que soit sa case de départ. On parle de mot <em>synchronisant</em> lorsque toutes les cases sont envoyées sur une même case. Une telle séquence existe-t-elle toujours dans un labyrinthe parfait&nbsp;?</li>
+        <li><strong>Des collisions.</strong> Choisissez une règle pour deux robots qui partagent un compartiment en mode diffusion, par exemple : un robot ne peut pas entrer sur une case occupée au début de l'instruction. Adaptez <code>step</code> et la vérification de l'état final, et construisez une région où cette règle change la réponse.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day10.js"></script>
+</body>
+</html>

@@ -879,3 +879,36 @@ svg.pcb path.cross { stroke: var(--hl); stroke-width: 3; stroke-linecap: round; 
 .legend .sw.pcb-cross { background: none; color: var(--hl); position: relative; }
 .legend .sw.pcb-cross::before { content: "✕"; position: absolute; top: -.2rem; left: .05rem; font-weight: 700; color: var(--hl); font-size: .85rem; }
 .figure .equation .err { color: var(--hl); font-size: .85rem; }
+
+/* --- Jour 10 : robots dans des labyrinthes -------------------------------- */
+.ice-wrap { margin: .8rem 0 .4rem; overflow-x: auto; }
+svg.ice { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+svg.ice rect.wall { fill: var(--ink-soft); }
+svg.ice rect.open { fill: var(--surface-2); }
+svg.ice rect.open.alt { fill: var(--accent-soft); }
+svg.ice rect.shelter { fill: none; stroke: var(--gold); stroke-width: 2.5; }
+svg.ice polyline.route { fill: none; stroke: var(--hl); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; opacity: .85; }
+svg.ice polyline.trail { fill: none; stroke: var(--hl); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; opacity: .45; }
+svg.ice circle.robot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+svg.ice circle.robot.home { fill: var(--gold); }
+svg.ice circle.robot.stuck { stroke: var(--hl); stroke-width: 3; }
+.legend .sw.ice-robot { background: var(--accent); border-radius: 50%; }
+.legend .sw.ice-home { background: var(--gold); border-radius: 50%; }
+.legend .sw.ice-stuck { background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px var(--hl); }
+.legend .sw.ice-shelter { background: none; border: 2px solid var(--gold); }
+.legend .sw.ice-route { background: var(--hl); height: 3px; vertical-align: 3px; }
+.legend .sw.ice-wall { background: var(--ink-soft); }
+.legend .sw.ice-part { background: linear-gradient(90deg, var(--surface-2) 50%, var(--accent-soft) 50%); border: 1px solid var(--line); }
+.ice-seq { font-family: var(--font-mono); font-size: .85rem; word-break: break-all; margin: .6rem 0 0; }
+.ice-seq .done { color: var(--ink); font-weight: 600; }
+.ice-seq .todo { color: var(--ink-faint); }
+.ice-pad { display: inline-grid; grid-template-columns: repeat(3, 2.4rem); gap: .25rem; vertical-align: middle; }
+.ice-pad .btn { justify-content: center; padding: .35rem 0; }
+.ice-pad .up { grid-column: 2; }
+.ice-pad .left { grid-column: 1; grid-row: 2; }
+.ice-pad .down { grid-column: 2; grid-row: 2; }
+.ice-pad .right { grid-column: 3; grid-row: 2; }
+.ice-status { margin: .6rem 0 0; color: var(--ink-soft); }
+.ice-status b { color: var(--ink); }
+.figure .stage:focus { outline: none; }
+.figure .stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

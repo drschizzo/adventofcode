@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 10 · Icy Expanse — Advent of Code 2026</title>
+  <meta name="description" content="Sending robots to shelters through mazes, one robot at a time and then all together: breadth-first search, assignment, A* search through the state space. A step-by-step explanation of the day 10 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="10">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 10 · December 10, 2026</p>
+    <h1>Icy Expanse</h1>
+    <p class="lead">Robots must reach shelters through mazes. In the first part they are moved one at a time: each robot takes its shortest path, and the only decision is which shelter goes to which robot. In the second part, every instruction is sent to all the robots at once, and a robot facing a wall stays where it is. We then need a single sequence of instructions that suits all of them. We look for it in the space of all possible positions of the robots taken together, which is far too large to explore entirely; a simple estimate of the distance left lets us visit only a small part of it.</p>
+    <ul class="tags"><li>grids</li><li>breadth-first search</li><li>assignment problem</li><li>dynamic programming</li><li>bit masks</li><li>state space</li><li>A*</li><li>priority queue</li><li>complexity</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">The puzzle in brief</h2>
+      <p>The input holds several <strong>regions</strong>, separated by blank lines. Each one is a grid of tiles: crystals (<code>#</code>), which act as walls, paths (<code>.</code>), robots (<code>@</code>, standing on a path) and shelters (<code>S</code>). An <strong>instruction</strong> is one of the four directions: up, down, left or right. A robot may only stand on a path or a shelter, and two robots may not occupy the same tile.</p>
+      <ul>
+        <li><strong>Part 1.</strong> Each instruction goes to a single robot. For each region, we want the smallest number of instructions that puts every robot in a different shelter.</li>
+        <li><strong>Part 2.</strong> Each instruction goes to every robot of the region at once; those that cannot move in the requested direction stay where they are. We want the smallest number of instructions after which all the robots are in a shelter at the same time.</li>
+      </ul>
+      <p>In both parts, the answer is the product of the values found for each region.</p>
+
+      <h2 id="exemple">Understanding the example</h2>
+      <p>Let us first look at how the regions are shaped. In the first region of the example, full columns of walls cut it into three parts that do not connect. Let us call them <strong>compartments</strong>. Each one holds exactly one robot and one shelter. The other two regions of the example are built the same way, and so is every region of the input used to write this page.</p>
+      <p>The compartments have a second property. In one of them, count the open tiles and the passages between two neighbouring open tiles: the first compartment of the example has 17 tiles and 16 passages. A set of tiles connected step by step, with one more tile than passages, contains no loop: it is a <strong>tree</strong>, also called a <em>perfect</em> maze. Between two tiles there is then a single path that never visits a tile twice. Every compartment of the example and of the input is a tree.</p>
+      <p>Figure&nbsp;1 shows the three regions of the example, with the shortest path from each robot to its shelter. For the first one, we find the moves given in the puzzle: 8, 8 and 12 instructions, 28 in total.</p>
+
+      <figure class="figure wide" id="fig-paths">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The three regions of the example. Compartments are shaded alternately; the red line is the shortest path from each robot to the shelter assigned to it.</figcaption>
+      </figure>
+
+      <h2 id="distances" data-toc="One robot's shortest path">The shortest path of one robot</h2>
+      <p>Let us start with a single robot. To know how many instructions it needs to reach each tile, we run a <strong>breadth-first search</strong> (BFS). We start from the robot's tile, at distance 0. We then visit its open neighbours, at distance 1, then their neighbours not seen yet, at distance 2, and so on. The tiles wait in a <strong>queue</strong>: a list that grows at the end and is consumed from the front. Tiles are therefore handled in order of distance, and each one gets the smallest possible distance on its first visit.</p>
+<pre><code class="language-python">
+def distances(region, *starts):
+    dist = {start: 0 for start in starts}
+    queue = deque(starts)
+    while queue:
+        r, c = queue.popleft()
+        for dr, dc in STEPS:
+            nxt = (r + dr, c + dc)
+            if (0 &lt;= nxt[0] &lt; len(region) and 0 &lt;= nxt[1] &lt; len(region[nxt[0]])
+                    and region[nxt[0]][nxt[1]] != WALL and nxt not in dist):
+                dist[nxt] = dist[r, c] + 1
+                queue.append(nxt)
+    return dist
+</code></pre>
+      <p>The function accepts several starting tiles (<code>*starts</code> gathers all the arguments into a tuple). It then gives, for each tile, the distance to the nearest of them. Part&nbsp;1 only uses it with one start; part&nbsp;2 will need several. The dictionary <code>dist</code> is both the result and the record of the tiles already seen. A tile missing from it cannot be reached from the start.</p>
+
+      <h2 id="affectation" data-toc="Which shelter for which robot">Which shelter for which robot?</h2>
+      <p>With several robots, a question arises: the puzzle does not say which shelter belongs to which robot. It only asks that each robot ends in a different shelter. The robots are therefore <em>interchangeable</em>, and we must choose an <strong>assignment</strong>: one distinct shelter per robot.</p>
+      <p>Each instruction moves one robot by one tile. A robot that ends in shelter <var>j</var> has therefore received at least as many instructions as its distance to that shelter. For a given assignment, the total cannot be less than the sum of these distances, and the answer is at least the smallest such sum over all assignments.</p>
+      <p>Is it always reached? It is if the robots can follow their shortest paths without getting in each other's way. In the example and the input, the question does not arise: each robot is alone in its compartment, so no other robot can stand on its path. If two robots shared a corridor, an exchange argument suggests that nothing would be lost: when a robot has to cross the tile of another, the other one can carry on with the journey instead, since the robots are interchangeable. We will not give a complete proof here. To make sure on today's data, an exhaustive search that actually moves the robots one at a time, never letting two share a tile, was run on the three regions of the example and on four of the five regions of the input. It finds the same value as the assignment every time.</p>
+
+      <h3>Trying every assignment without listing them</h3>
+      <p>With <var>R</var> robots and as many shelters, there are <var>R</var>! assignments, close to 480 million for 12 robots. We avoid listing them by handling the robots one after the other. For robot <var>i</var>, the only thing that matters among the choices made for the earlier robots is the <em>set</em> of shelters taken, not the order in which they were taken. The best way to place robots <var>i</var>, <var>i</var>&nbsp;+&nbsp;1, … depends only on <var>i</var> and on that set. We compute this value once for each pair and reuse it afterwards: this is <strong>dynamic programming</strong>.</p>
+      <p>The set of taken shelters is stored as a <strong>bit mask</strong>: an integer whose bit <var>j</var> is 1 when shelter <var>j</var> is taken. <code>used &gt;&gt; j &amp; 1</code> reads that bit and <code>used | 1 &lt;&lt; j</code> sets it. The <code>@cache</code> decorator remembers the result of <code>best</code> for every pair of arguments already seen.</p>
+<pre><code class="language-python">
+cost = [[distances(region, robot).get(s) for s in shelters] for robot in robots]
+
+@cache
+def best(i, used):
+    if i == len(robots):
+        return 0
+    options = [cost[i][j] + best(i + 1, used | 1 &lt;&lt; j)
+               for j in range(len(shelters))
+               if not used &gt;&gt; j &amp; 1 and cost[i][j] is not None]
+    return min(options, default=float("inf"))
+</code></pre>
+      <p>An unreachable shelter has the cost <code>None</code> and is never offered. If no assignment works, <code>best(0, 0)</code> is infinite and the function raises an error. With 12 robots and 12 shelters, there are at most 12&nbsp;×&nbsp;2<sup>12</sup>, about 49,000 pairs (<var>i</var>,&nbsp;<code>used</code>), instead of 480 million assignments.</p>
+      <p>On today's data, this is more general than needed: each robot can only reach one shelter, the one in its compartment, and the answer is just the sum of the distances. We still keep the general version, which assumes nothing about the shape of the regions. On the example, it gives 28, 36 and 48, whose product is 48,384.</p>
+
+      <h2 id="partie-2" data-toc="Part 2">Part 2: one instruction for all</h2>
+      <p>In <strong>broadcast</strong> mode, every instruction is received by all the robots of the region. A robot moves one tile in the requested direction if that tile is not a wall; otherwise it does not move. A robot already in a shelter is not held there: it leaves if it can move. All the robots must be in a shelter at the same time, after the last instruction.</p>
+
+      <h3>What a single command can do</h3>
+      <p>Walls are the only way to move some robots and not others. In the puzzle's sequence for the first region, the first instruction (right) moves the two robots on the right, while the one on the left stays blocked by the wall next to it. Figure&nbsp;2 lets you send instructions yourself and follow their effect. It can also replay a shortest sequence, computed by the method described below.</p>
+
+      <figure class="figure wide" id="fig-broadcast">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Broadcast mode on the regions of the example. Every instruction is sent to all the robots; those that a wall stopped during the last instruction are circled in red. The light lines trace the path each robot has travelled. The estimate shown is the one used by the A* search.</figcaption>
+      </figure>
+
+      <p>A lower bound is easy to get. An instruction brings each robot at most one tile closer to its shelter. At least as many instructions are therefore needed as the largest distance between a robot and its shelter: 12 for the first region. But 12 are not enough: the robots need different directions at different times, and extra instructions are needed for the walls to set them apart. The answer is 21.</p>
+
+      <h3>The state space</h3>
+      <p>To find the shortest sequence, we treat the whole region as a single system. Its <strong>state</strong> is the tuple of the positions of all the robots. An instruction turns a state into another one, without ambiguity: each robot either moves or stays. Four arrows therefore leave each state, one per instruction, and these states and arrows form a graph. We look for the shortest path in it, from the starting state to a state where every robot stands on a shelter.</p>
+      <p>This is again a shortest path problem, and breadth-first search applies unchanged, on states instead of tiles. It does find 21, 16 and 34 for the regions of the example. The number of states, however, is a problem. With compartments of <var>n</var> tiles and <var>R</var> robots, there can be up to <var>n</var><sup><var>R</var></sup> of them. For the region of the input that has 12 robots in compartments of 17 tiles, that is 17<sup>12</sup>, about 5.8&nbsp;×&nbsp;10<sup>14</sup>. Breadth-first search stored more than five million of them in about twenty seconds without finding the answer, and was stopped there.</p>
+
+      <h3>Exploring the promising states first: A*</h3>
+      <p>Breadth-first search explores states by increasing number of instructions, in every direction at once, including those that take the robots away from their shelters. The <strong>A*</strong> algorithm (read “A star”) fixes this. For each state, it adds two numbers:</p>
+      <ul>
+        <li><var>g</var>, the number of instructions already sent to reach it;</li>
+        <li><var>h</var>, an <strong>estimate</strong> of the number of instructions still to send.</li>
+      </ul>
+      <p>It always explores first the state whose sum <var>g</var>&nbsp;+&nbsp;<var>h</var> is the smallest. As the estimate, we use the lower bound seen above: the largest distance between a robot and a shelter of its compartment. It is computed in advance for each robot, with a breadth-first search that starts from all the shelters at once; this is why <code>distances</code> accepts several starts.</p>
+      <p>This estimate has two properties that guarantee the result.</p>
+      <ul>
+        <li>It never exceeds the true number of instructions left, since each instruction reduces the distance of each robot by at most 1. It is said to be <strong>admissible</strong>.</li>
+        <li>For the same reason, it decreases by at most 1 from one state to the next: it is said to be <strong>consistent</strong>. With a consistent estimate, A* first reaches each state through a shortest path. The first final state it takes from the queue is therefore reached with the fewest instructions.</li>
+      </ul>
+      <p>To take the state with the smallest sum at each step, we use a <strong>priority queue</strong>. The <code>heapq</code> module provides one: a list arranged as a <em>heap</em>, whose smallest element is obtained in logarithmic time. We put triples (<var>g</var>&nbsp;+&nbsp;<var>h</var>, <var>g</var>, state) in it, compared by their first element first.</p>
+<pre><code class="language-python">
+best = {robots: 0}
+queue = [(estimate(robots), 0, robots)]
+while queue:
+    _, count, state = heapq.heappop(queue)
+    if count &gt; best[state]:
+        continue  # a shorter way to this state was found after it was queued
+    if estimate(state) == 0:
+        return count
+    for move in STEPS:
+        following = tuple(step(region, tile, move) for tile in state)
+        if count + 1 &lt; best.get(following, count + 2):
+            best[following] = count + 1
+            heapq.heappush(queue, (count + 1 + estimate(following), count + 1, following))
+</code></pre>
+      <p>The dictionary <code>best</code> keeps, for each state met, the smallest known number of instructions to reach it. When a shorter path is found to a state already in the queue, the old entry is not removed: a new one is added. The old one will be skipped when it comes out, thanks to the test <code>count &gt; best[state]</code>. A state is final when the estimate is 0, that is when every robot stands on a shelter. Two robots cannot share a shelter, since each stays in its own compartment. The function <code>step</code> returns the neighbouring tile in the requested direction, or the tile itself if a wall is in the way.</p>
+
+      <h3>How many states does A* avoid?</h3>
+      <p>On the first region of the example, breadth-first search meets about 2,750 states, and A* 178. On the input used to write this page, the difference decides what is feasible:</p>
+      <div style="overflow-x:auto">
+      <table class="codes">
+        <thead><tr><th style="text-align:right">Robots</th><th style="text-align:right">Tiles per compartment</th><th style="text-align:right">Possible states</th><th style="text-align:right">Breadth-first search</th><th style="text-align:right">A*</th></tr></thead>
+        <tbody>
+          <tr><td class="n">4</td><td class="n">31</td><td class="n">9.2 × 10<sup>5</sup></td><td class="n">485,985</td><td class="n">6,722</td></tr>
+          <tr><td class="n">12</td><td class="n">17</td><td class="n">5.8 × 10<sup>14</sup></td><td class="n">&gt; 5,000,000</td><td class="n">121,351</td></tr>
+          <tr><td class="n">5</td><td class="n">31</td><td class="n">2.9 × 10<sup>7</sup></td><td class="n">&gt; 5,000,000</td><td class="n">47,805</td></tr>
+          <tr><td class="n">3</td><td class="n">127</td><td class="n">2.0 × 10<sup>6</sup></td><td class="n">909,091</td><td class="n">39,998</td></tr>
+          <tr><td class="n">2</td><td class="n">1,151</td><td class="n">1.3 × 10<sup>6</sup></td><td class="n">961,256</td><td class="n">139,863</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>The last two columns give the number of states stored in <code>best</code>; “&gt; 5,000,000” marks a search stopped before it finished. With A*, the five regions are solved in about one second. The estimate is not very precise, though: on the first region of the example, it starts at 12 instructions while 21 are needed. It is still enough to set aside most of the states that take the robots away from their shelters.</p>
+
+      <h3>Generalising rather than duplicating</h3>
+      <p>Part&nbsp;2 reuses <code>parse</code>, <code>find</code> and <code>distances</code>. The latter was only extended to several starting tiles, which changes nothing for part&nbsp;1. Part&nbsp;2 adds <code>step</code>, which describes the effect of an instruction on a tile, and <code>broadcast_moves</code>, the search itself.</p>
+      <p>It also makes an assumption that part&nbsp;1 did not. The puzzle forbids two robots from sharing a tile, but does not say what happens, in broadcast mode, when two neighbouring robots receive an instruction that would make them meet. Rather than choosing a rule, <code>broadcast_moves</code> checks that each robot is alone in its compartment, and raises an error otherwise.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution, as it stands in the repository, with both parts.</p>
+      <div class="code-file">days/day10/solution.py</div>
+<!-- code:days/day10/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 10: Icy Expanse."""
+
+import heapq
+import sys
+from collections import deque
+from functools import cache
+from math import prod
+from pathlib import Path
+
+WALL, ROBOT, SHELTER = "#", "@", "S"
+STEPS = ((-1, 0), (1, 0), (0, -1), (0, 1))  # up, down, left, right
+
+
+def parse(text):
+    """The regions, each a list of rows. Regions are separated by blank lines."""
+    return [block.split("\n") for block in text.strip().split("\n\n")]
+
+
+def find(region, tile):
+    """The (row, column) of every occurrence of `tile`, in reading order."""
+    return [(r, c) for r, row in enumerate(region) for c, t in enumerate(row) if t == tile]
+
+
+def distances(region, *starts):
+    """Breadth-first search: the fewest moves from the nearest of `starts` to
+    every reachable tile.
+
+    Other robots are ignored: they are not obstacles for the count (see `fewest_moves`).
+    """
+    dist = {start: 0 for start in starts}
+    queue = deque(starts)
+    while queue:
+        r, c = queue.popleft()
+        for dr, dc in STEPS:
+            nxt = (r + dr, c + dc)
+            if (0 &lt;= nxt[0] &lt; len(region) and 0 &lt;= nxt[1] &lt; len(region[nxt[0]])
+                    and region[nxt[0]][nxt[1]] != WALL and nxt not in dist):
+                dist[nxt] = dist[r, c] + 1
+                queue.append(nxt)
+    return dist
+
+
+def fewest_moves(region):
+    """The fewest instructions that put every robot on its own shelter.
+
+    Robots are interchangeable, so this is an assignment problem: give each
+    robot a distinct shelter so that the sum of the distances is smallest.
+    When the chosen paths cross, the robots can exchange their roles where
+    they meet, which keeps the total unchanged; collisions never cost more.
+
+    Robots are handled one after the other; `used` is a bit mask of the
+    shelters already taken. There are at most 2^shelters masks per robot.
+    """
+    robots, shelters = find(region, ROBOT), find(region, SHELTER)
+    if len(shelters) &lt; len(robots):
+        raise ValueError("fewer shelters than robots")
+    cost = [[distances(region, robot).get(s) for s in shelters] for robot in robots]
+
+    @cache
+    def best(i, used):
+        if i == len(robots):
+            return 0
+        options = [cost[i][j] + best(i + 1, used | 1 &lt;&lt; j)
+                   for j in range(len(shelters))
+                   if not used &gt;&gt; j &amp; 1 and cost[i][j] is not None]
+        return min(options, default=float("inf"))
+
+    total = best(0, 0)
+    if total == float("inf"):
+        raise ValueError("some robot cannot reach a free shelter")
+    return total
+
+
+def step(region, tile, move):
+    """Where a robot on `tile` ends up after one instruction: the next tile,
+    or the same one if a crystal is in the way."""
+    r, c = tile[0] + move[0], tile[1] + move[1]
+    return tile if region[r][c] == WALL else (r, c)
+
+
+def broadcast_moves(region):
+    """The fewest broadcast instructions that put every robot on a shelter.
+
+    A state is the tuple of all robot positions; an instruction moves the whole
+    tuple at once. We search this space with A*: states are explored by
+    increasing `instructions so far + estimate of what remains`. The estimate
+    is the largest distance between a robot and its nearest shelter. One
+    instruction brings each robot at most one tile closer, so the estimate
+    never exceeds the true remaining count, and the first finished state taken
+    from the queue is an optimal one.
+
+    The robots must not be able to meet: each one has to be alone in its part
+    of the region, which is the case in the puzzle.
+    """
+    robots = tuple(find(region, ROBOT))
+    remaining = []
+    for robot in robots:
+        reachable = distances(region, robot)
+        if sum(region[r][c] == ROBOT for r, c in reachable) &gt; 1:
+            raise ValueError("two robots share a part of the region")
+        shelters = [tile for tile in reachable if region[tile[0]][tile[1]] == SHELTER]
+        if not shelters:
+            raise ValueError("some robot cannot reach a shelter")
+        remaining.append(distances(region, *shelters))
+
+    def estimate(state):
+        return max((remaining[i][tile] for i, tile in enumerate(state)), default=0)
+
+    best = {robots: 0}
+    queue = [(estimate(robots), 0, robots)]
+    while queue:
+        _, count, state = heapq.heappop(queue)
+        if count &gt; best[state]:
+            continue  # a shorter way to this state was found after it was queued
+        if estimate(state) == 0:
+            return count
+        for move in STEPS:
+            following = tuple(step(region, tile, move) for tile in state)
+            if count + 1 &lt; best.get(following, count + 2):
+                best[following] = count + 1
+                heapq.heappush(queue, (count + 1 + estimate(following), count + 1, following))
+    raise ValueError("no instruction sequence puts every robot on a shelter")
+
+
+def part1(regions):
+    return prod(fewest_moves(region) for region in regions)
+
+
+def part2(regions):
+    return prod(broadcast_moves(region) for region in regions)
+
+
+def main():
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else Path(__file__).parents[2] / "inputs" / "day10.txt"
+    regions = parse(path.read_text())
+    print("Part 1:", part1(regions))
+    print("Part 2:", part2(regions))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, saved as <code>inputs/day10.txt</code>:</p>
+<pre><code>python3 days/day10/solution.py</code></pre>
+
+      <h2 id="cout">Cost of the solution</h2>
+      <p>The <strong>complexity</strong> of an algorithm describes how its running time grows with the size of the input; it is written <var>O</var>(…), keeping only the dominant term. For one region, let <var>N</var> be the number of tiles, <var>R</var> the number of robots and <var>S</var> the number of shelters.</p>
+      <ul>
+        <li><strong>Breadth-first search.</strong> Each tile enters the queue at most once and looks at four neighbours: <var>O</var>(<var>N</var>) in time and memory.</li>
+        <li><strong>Part 1.</strong> One search per robot, <var>O</var>(<var>R</var>&nbsp;×&nbsp;<var>N</var>), then the dynamic programming: at most <var>R</var>&nbsp;×&nbsp;2<sup><var>S</var></sup> pairs (<var>i</var>,&nbsp;<code>used</code>), each looking at <var>S</var> shelters, that is <var>O</var>(<var>R</var>&nbsp;×&nbsp;<var>S</var>&nbsp;×&nbsp;2<sup><var>S</var></sup>). This exponential term stays small for a dozen shelters; beyond 25 or 30, a polynomial assignment algorithm such as the Hungarian algorithm would be needed.</li>
+        <li><strong>Part 2.</strong> Each state explored costs <var>O</var>(<var>R</var>) per instruction, to compute the next state and its estimate, plus one heap operation, in <var>O</var>(log <var>E</var>) when <var>E</var> states are in the heap. The number of states can reach the product of the compartment sizes, which grows exponentially with the number of robots. A* does not change this worst case, but in practice it greatly reduces the number of states visited, as the table above shows. Memory is dominated by the dictionary <code>best</code> and by the heap, both proportional to the number of states met.</li>
+      </ul>
+      <p>On the input used here, part&nbsp;1 is immediate and part&nbsp;2 takes about one second.</p>
+
+      <h2 id="cas-limites">Edge cases</h2>
+      <h3>A robot with no reachable shelter</h3>
+      <p>If a robot cannot reach any free shelter, or if there are fewer shelters than robots, there is no answer; both parts raise a <code>ValueError</code> rather than return a wrong value.</p>
+      <h3>A region with no broadcast solution</h3>
+      <p>Even when each robot can reach its shelter, there may be no common sequence. Take two compartments of two tiles each: in the first, the shelter is to the left of the robot; in the second, to the right. The instruction left puts the first robot on its shelter and leaves the second against its wall, away from its own; the instruction right does the opposite. Up and down have no effect. The two robots are never sheltered at the same time. A* then ends up emptying its queue, since the reachable states are finite, and the function raises a <code>ValueError</code>. A test checks this case.</p>
+      <h3>Robots already sheltered, or no robots at all</h3>
+      <p>If every robot already stands on a shelter, the starting state is final and the answer for that region is 0, which makes the product 0. The same goes for a region without robots. The puzzle has no such cases, but the code handles them without error.</p>
+      <h3>Robots sharing a compartment</h3>
+      <p>Part&nbsp;1 handles them: the distances ignore the other robots, which assumes they can always let each other through (see above). Part&nbsp;2 refuses this case, since the puzzle gives no rule for simultaneous collisions.</p>
+      <h3>A region without a border</h3>
+      <p><code>distances</code> checks the limits of the grid, but <code>step</code> assumes, as in every region of the puzzle, that a line of walls surrounds the region. Without it, a robot could leave the grid in part&nbsp;2.</p>
+
+      <h2 id="essayer">Try it with your data</h2>
+      <p>You can paste your own regions here, separated by blank lines. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere. The table gives, for each region, the values of both parts and the number of states met by A*. A shortest sequence is given for each region. The number of states may differ slightly from the Python version, because the two priority queues do not break ties in the same way.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Both parts applied to the regions entered, and a shortest sequence of instructions for part&nbsp;2.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Going further</h2>
+      <ol>
+        <li><strong>Checking the assignment.</strong> Write an exhaustive search for part&nbsp;1: a state is the set of occupied tiles, and an instruction moves a single robot to a free tile. Compare its result with <code>fewest_moves</code> on regions where several robots share a corridor. Can you find a case where the two differ?</li>
+        <li><strong>Recovering the sequence.</strong> Change <code>broadcast_moves</code> so that it also returns a shortest sequence of instructions, by remembering for each state the previous state and the instruction used. Check the sequence by replaying it.</li>
+        <li><strong>A better estimate.</strong> For each pair of robots, compute in advance the exact number of instructions needed to shelter those two robots together, with a breadth-first search over pairs of positions. Use the maximum over all pairs as the estimate. Is it still admissible? How many states does A* meet with it?</li>
+        <li><strong>Searching from both ends.</strong> The final state is not unique, but we can start from the set of final states and go back through the instructions. Which tiles lead to a given tile under the instruction “left”? Write a bidirectional search and compare it with A*.</li>
+        <li><strong>From anywhere.</strong> In a single compartment, find the shortest sequence that brings the robot to the shelter whatever its starting tile. Such a sequence, sending every tile to the same tile, is called a <em>synchronising</em> word. Does one always exist in a perfect maze?</li>
+        <li><strong>Collisions.</strong> Choose a rule for two robots sharing a compartment in broadcast mode, for example: a robot cannot enter a tile that is occupied at the start of the instruction. Adapt <code>step</code> and the final-state check, and build a region where this rule changes the answer.</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation between days"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day10.js"></script>
+</body>
+</html>
