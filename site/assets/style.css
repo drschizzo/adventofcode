@@ -1058,3 +1058,69 @@ svg.graph polyline.cost-b { fill: none; stroke: var(--accent); stroke-width: 2; 
 .legend .sw.g-target { background: none; border-top: 2px dashed var(--hl); border-radius: 0; height: 0; vertical-align: 3px; }
 .legend .sw.cost-f { background: var(--hl); height: 3px; vertical-align: 3px; }
 .legend .sw.cost-b { background: var(--accent); height: 3px; vertical-align: 3px; }
+
+/* --- Jour 12 : atelier récursif ------------------------------------------ */
+
+.ws-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; align-items: start; margin-top: .8rem; }
+@media (max-width: 40rem) { .ws-pair { grid-template-columns: 1fr; } }
+.ws-sub { font-size: .8rem; color: var(--ink-soft); margin: 0 0 .4rem; text-align: center; }
+svg.ws-grid, svg.ws-gadget, svg.ws-zoom, svg.ws-sketch { display: block; width: 100%; max-width: 500px; height: auto; margin: 0 auto; font-family: var(--font-ui); }
+svg.ws-sketch { max-width: 220px; }
+svg.ws-gadget, svg.ws-zoom { max-width: 640px; }
+svg.ws-zoom.cells { max-width: 400px; }
+svg .ws-name { opacity: .85; }
+svg .ws-letter { font-family: var(--font-mono); font-size: 22px; font-weight: 600; fill: var(--surface); text-anchor: middle; }
+svg .ws-wall { fill: var(--ink-soft); }
+svg .ws-floor { fill: var(--surface-2); }
+svg .ws-near { fill: var(--accent-soft); }
+svg .ws-door { fill: var(--surface-2); stroke: var(--gold); stroke-width: 3; }
+svg .ws-dstart { fill: var(--hl); }
+svg .ws-dreach { fill: var(--gold); }
+svg .ws-dout { fill: var(--surface-2); stroke: var(--hl); stroke-width: 3; stroke-dasharray: 4 3; }
+svg .ws-dist { font-family: var(--font-mono); font-size: 15px; fill: var(--ink); text-anchor: middle; }
+svg .ws-dist.big { font-size: 14px; font-weight: 600; }
+table.ws-table { width: auto; margin: 0 auto; }
+table.ws-table th { text-align: center; }
+table.ws-table td.diag { color: var(--ink-faint); }
+table.ws-table tbody th { text-align: right; }
+svg .ws-gbox { fill: none; stroke-width: 2; opacity: .55; }
+svg .ws-gname { font-family: var(--font-mono); font-size: 26px; font-weight: 600; text-anchor: middle; opacity: .3; }
+svg .ws-gedge { fill: none; stroke: var(--ink-faint); stroke-width: 1.4; }
+svg .ws-gedge.strong { stroke: var(--accent); stroke-width: 2.2; }
+svg .ws-gw { font-family: var(--font-mono); font-size: 12px; fill: var(--ink-soft); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+svg .ws-gw.big { font-size: 12px; font-weight: 600; fill: var(--ink); }
+svg .ws-gpath { fill: none; stroke: var(--gold); stroke-width: 5; stroke-linecap: round; opacity: .8; }
+svg .ws-gnode { fill: var(--surface); stroke: var(--ink-faint); stroke-width: 1.5; }
+svg .ws-gnode.waiting { fill: var(--surface); stroke: var(--gold); stroke-width: 2.5; }
+svg .ws-gnode.settled { fill: var(--accent); stroke: var(--accent); }
+svg .ws-gnode.last { fill: var(--hl); stroke: var(--hl); }
+svg .ws-gd { font-family: var(--font-mono); font-size: 12px; fill: var(--gold); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+svg .ws-gd.settled { fill: var(--accent); }
+table.ws-levels tr.now td { background: var(--accent-soft); }
+.ws-crumbs { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-bottom: .8rem; }
+.ws-crumbs .btn { font-family: var(--font-mono); font-size: .75rem; padding: .3rem .55rem; }
+.ws-crumbs .sep { color: var(--ink-faint); }
+svg .ws-child rect { fill-opacity: .1; stroke-opacity: .35; stroke-width: 1.5; }
+svg .ws-child text { fill: var(--ink-faint); }
+svg .ws-child.on { cursor: pointer; }
+svg .ws-child.on rect { fill-opacity: .28; stroke-opacity: .9; stroke-width: 2.5; }
+svg .ws-child.on:hover rect { fill-opacity: .45; }
+svg .ws-zpath { fill: none; stroke: var(--hl); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+svg circle.ws-zin, svg rect.ws-zin { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+svg circle.ws-zout, svg rect.ws-zout { fill: var(--gold); stroke: var(--surface); stroke-width: 2; }
+svg circle.ws-zin, svg circle.ws-zout { pointer-events: none; }
+svg .ws-zcell { fill: var(--hl-soft); }
+.legend .sw.ws-reached { background: var(--accent-soft); border: 1px solid var(--line); }
+.legend .sw.ws-front, .legend .sw.ws-odead { background: var(--hl); }
+.legend .sw.ws-dreach, .legend .sw.ws-omid, .legend .sw.ws-out { background: var(--gold); }
+.legend .sw.ws-path { background: var(--gold); height: 4px; vertical-align: 3px; }
+.legend .sw.ws-wallsw { background: var(--ink-soft); }
+.legend .sw.ws-dstart { background: var(--hl); }
+.legend .sw.ws-dout { background: var(--surface-2); border: 2px dashed var(--hl); }
+.legend .sw.ws-olive { background: var(--accent); }
+.legend .sw.ws-zp { background: var(--hl); height: 4px; vertical-align: 3px; }
+.legend .sw.ws-settled, .legend .sw.ws-in { background: var(--accent); border-radius: 50%; }
+.legend .sw.ws-waiting { background: var(--surface); border: 2px solid var(--gold); border-radius: 50%; }
+.legend .sw.ws-edge { background: none; border-top: 2px solid var(--ink-faint); border-radius: 0; height: 0; vertical-align: 3px; }
+.legend .sw.ws-ocomp { background: var(--accent-soft); border: 1px solid var(--line); }
+.legend .sw.ws-crossed { background: var(--accent-soft); border: 2px solid var(--accent); }

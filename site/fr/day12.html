@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 12 · L'atelier insondable — Advent of Code 2026</title>
+  <meta name="description" content="Traverser un atelier fait de salles emboîtées les unes dans les autres sur neuf niveaux, en résumant chaque bloc par les distances entre ses quatre portes. Explication pas à pas de la solution du jour 12.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="12">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 12 · 12 décembre 2026</p>
+    <h1>L'atelier insondable</h1>
+    <p class="original">Titre original : « Unfathomable Workshop »</p>
+    <p class="lead">Pour livrer les fournitures, il faut traverser l'atelier du père Noël de part en part, par le plus court chemin. Le plan de cet atelier est récursif : chaque salle peut être remplie d'autres salles, elles-mêmes remplies d'autres salles, et ainsi de suite sur neuf niveaux. La carte finale compte des milliers de milliards de cases de côté ; il est hors de question de la construire. On remarque pourtant qu'une salle ne communique avec ses voisines que par quatre portes. Vue de l'extérieur, elle se résume donc aux distances entre ces portes. Il reste à constater qu'un bloc de salles, lui aussi, ne s'ouvre réellement que par quatre portes, et l'on peut remonter les niveaux un à un en ne manipulant que des tableaux de quatre lignes sur quatre colonnes.</p>
+    <ul class="tags"><li>grilles</li><li>parcours en largeur</li><li>algorithme de Dijkstra</li><li>graphes pondérés</li><li>récursivité</li><li>structures autosimilaires</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Le plan de l'atelier (l'entrée du puzzle) décrit plusieurs <strong>types de salles</strong>, chacun nommé par un caractère. Chaque type se présente sous deux formes, deux grilles carrées de même taille :</p>
+      <ul>
+        <li>un <strong>gabarit</strong>, grille de noms de salles, utilisé lorsque la salle est déployée en <em>mode récursif</em> : la salle est alors remplie par les salles que nomme son gabarit ;</li>
+        <li>un <strong>plan</strong>, grille de murs <code>#</code> et de sols <code>.</code>, utilisé en <em>mode ordinaire</em>. Chaque mur extérieur d'un plan est percé d'une seule ouverture, en son milieu : c'est une <strong>porte</strong> vers la salle voisine.</li>
+      </ul>
+      <p>On part du gabarit de la salle <code>T</code>. Une <strong>expansion</strong> remplace chaque nom de la carte par le gabarit de la salle correspondante. Après huit expansions, on remplace chaque nom par le plan de sa salle. On obtient une immense grille de murs et de sols, dans laquelle on se déplace d'une case à la fois, vers le haut, le bas, la gauche ou la droite. Il faut trouver le nombre minimal de pas pour aller d'une case de sol de la colonne de gauche à une case de sol de la colonne de droite.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <h3>Quatre salles</h3>
+      <p>L'exemple décrit quatre types de salles, nommés <code>T</code>, <code>t</code>, <code>9</code> et <code>2</code>, chacun sur une grille de 5&nbsp;×&nbsp;5. La figure&nbsp;1 montre leurs deux formes côte à côte. Dans le gabarit, chaque nom est coloré selon son type ; on retrouvera ces couleurs dans toutes les figures.</p>
+
+      <figure class="figure" id="fig-rooms">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> Les deux formes de chaque salle de l'exemple. À gauche, le gabarit : les salles qui la remplissent en mode récursif. À droite, le plan : murs en gris foncé, sols en clair, portes cerclées d'or.</figcaption>
+      </figure>
+
+      <p>Les quatre plans ont la même allure extérieure : un mur plein, percé d'une porte au milieu de chaque côté. Ils diffèrent à l'intérieur. Dans la salle <code>T</code>, les quatre portes communiquent. Dans la salle <code>9</code>, aucune ne mène à une autre : chaque porte s'ouvre sur un cul-de-sac. Les salles <code>t</code> et <code>2</code> relient leurs portes deux à deux.</p>
+
+      <h3>Déplier l'atelier</h3>
+      <p>La figure&nbsp;2 reproduit les étapes de l'énoncé. Le gabarit de <code>T</code> est une carte de 5&nbsp;×&nbsp;5 noms. En mode ordinaire, chaque nom devient un plan de 5&nbsp;×&nbsp;5 cases, et la carte mesure 25&nbsp;×&nbsp;25 cases. Une expansion, au contraire, remplace chaque nom par un gabarit, et la carte devient une grille de 25&nbsp;×&nbsp;25 noms, puis de 125&nbsp;×&nbsp;125 cases en mode ordinaire. Les traits fins délimitent les 25 blocs issus du gabarit de départ.</p>
+
+      <figure class="figure wide" id="fig-unfold">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Les premières étapes du dépliage de l'exemple. Les sols sont teintés de la couleur de leur salle, ce qui permet de retrouver le gabarit dans le plan.</figcaption>
+      </figure>
+
+      <p>Chaque expansion multiplie le côté de la carte par 5. Sans expansion, il mesure 5&nbsp;×&nbsp;5&nbsp;=&nbsp;25 cases ; après huit expansions, 5<sup>10</sup>&nbsp;=&nbsp;9&nbsp;765&nbsp;625 cases. La carte compte alors près de 10<sup>14</sup> cases.</p>
+
+      <h3>Le plus court chemin sur une petite carte</h3>
+      <p>Sur une carte de taille raisonnable, le problème est classique. On le résout par un <strong>parcours en largeur</strong> : on part de toutes les cases de départ à la fois, à la distance 0 ; on marque ensuite leurs voisines libres à la distance 1, puis les voisines de celles-ci à la distance 2, et ainsi de suite. Une file d'attente garantit que l'on traite les cases dans l'ordre de leur distance. La première case de la colonne de droite atteinte donne la réponse. La figure&nbsp;3 déroule ce parcours.</p>
+
+      <figure class="figure wide" id="fig-bfs">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Parcours en largeur depuis toutes les ouvertures de la colonne de gauche. La zone verte s'étend d'un pas à chaque étape. Quand elle touche la colonne de droite, un chemin le plus court apparaît en or.</figcaption>
+      </figure>
+
+      <p>Sans expansion, on retrouve les 40 pas de l'énoncé ; après une expansion, il en faut 222. Remarquons que seules cinq cases de la colonne de gauche sont des sols : les portes gauches des salles de la première colonne. Le reste du bord est fait de murs.</p>
+
+      <h2 id="deplier" data-toc="Pourquoi ne pas tout déplier">Pourquoi ne pas tout déplier</h2>
+      <p>Le parcours en largeur visite chaque case au plus une fois. Son coût est donc proportionnel au nombre de cases. Pour l'exemple déplié huit fois, cela fait près de 10<sup>14</sup> cases, soit des centaines de téraoctets rien que pour savoir lesquelles ont été visitées.</p>
+      <p>L'entrée réelle est bien plus grande. Elle décrit 36 types de salles, chacune de 19&nbsp;×&nbsp;19 cases. Après huit expansions, la carte mesure 19<sup>10</sup>, soit environ 6,1&nbsp;×&nbsp;10<sup>12</sup> cases de côté. Il faut donc trouver la longueur du chemin sans jamais construire la carte.</p>
+      <p>Une propriété de la carte va nous y aider : elle est <strong>autosimilaire</strong>. Elle est formée de blocs qui sont eux-mêmes formés de blocs plus petits, selon les mêmes règles. Deux blocs du même type au même niveau sont identiques, où qu'ils se trouvent sur la carte. Si l'on sait traverser un bloc, on n'aura pas à refaire ce calcul pour toutes ses copies.</p>
+
+      <h2 id="portes" data-toc="Une salle vue de ses portes">Une salle vue de ses portes</h2>
+      <p>Commençons par une seule salle, en mode ordinaire. Un chemin qui passe par cette salle y entre par une porte et en ressort par une porte : il n'y a pas d'autre ouverture. Du point de vue d'un voyageur qui traverse la carte, il suffit donc de connaître une seule chose sur la salle : combien de pas faut-il pour aller d'une de ses portes à une autre, sans en sortir&nbsp;?</p>
+      <p>Avec quatre portes, il y a seize questions de ce genre. On range les réponses dans un <strong>tableau de distances</strong> de 4&nbsp;×&nbsp;4 : la case (<var>i</var>, <var>j</var>) contient le nombre de pas de la porte <var>i</var> à la porte <var>j</var>, ou une marque d'absence s'il n'existe aucun chemin. Le tableau est symétrique, puisqu'on peut toujours parcourir un chemin dans l'autre sens, et sa diagonale est nulle. On le remplit par quatre parcours en largeur dans le plan de la salle, un par porte. La figure&nbsp;4 les montre.</p>
+
+      <figure class="figure" id="fig-doors">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Parcours en largeur dans une salle, depuis la porte choisie. Chaque sol atteint porte sa distance à cette porte. La ligne correspondante du tableau se lit sur les autres portes.</figcaption>
+      </figure>
+
+      <p>Les portes sont numérotées dans l'ordre haut, droite, bas, gauche. Dans le code, elles sont désignées par des constantes, ce qui rend les tableaux plus lisibles :</p>
+<pre><code class="language-python">
+TOP, RIGHT, BOTTOM, LEFT = range(4)
+
+def door_cells(n):
+    m = n // 2
+    return [(0, m), (m, n - 1), (n - 1, m), (m, 0)]
+</code></pre>
+      <p>La fonction <code>mundane</code> calcule le tableau d'une salle en mode ordinaire. Elle vérifie d'abord que chaque mur extérieur s'ouvre en son milieu et nulle part ailleurs, car toute la suite en dépend : deux salles voisines ne communiquent que si leurs portes se font face. Elle lance ensuite un parcours en largeur depuis chaque porte. La valeur <code>None</code> représente l'absence de chemin.</p>
+<pre><code class="language-python">
+def mundane(plan):
+    n = len(plan)
+    doors = door_cells(n)
+    openings = {(r, c) for r in range(n) for c in range(n)
+                if plan[r][c] == "." and (r in (0, n - 1) or c in (0, n - 1))}
+    if n % 2 == 0 or openings != set(doors):
+        raise ValueError("each outer wall must open in its middle, and only there")
+    table = []
+    for a in doors:
+        dist = bfs(plan, a)
+        table.append([dist.get(b) for b in doors])
+    return table
+</code></pre>
+      <p>Pour la salle <code>T</code> de l'exemple, on obtient par exemple 6 pas de la porte gauche à la porte droite, et 8 de la porte gauche à la porte du haut.</p>
+
+      <h2 id="graphe" data-toc="La carte réduite aux portes">La carte réduite aux portes</h2>
+      <h3>Un graphe pondéré</h3>
+      <p>Revenons à la carte de 25&nbsp;×&nbsp;25 cases, et remplaçons chacune de ses 25 salles par son tableau. Il reste un <strong>graphe</strong> : un ensemble de points, les <strong>nœuds</strong>, reliés par des <strong>arêtes</strong>. Les nœuds sont les 100 portes des 25 salles. Deux sortes d'arêtes les relient :</p>
+      <ul>
+        <li>à l'intérieur d'une salle, une arête relie deux portes entre lesquelles il existe un chemin. Sa longueur, ou <strong>poids</strong>, est la distance lue dans le tableau ;</li>
+        <li>entre deux salles voisines, la porte droite de l'une fait face à la porte gauche de l'autre (de même pour bas et haut). Un seul pas les sépare : l'arête a un poids de 1.</li>
+      </ul>
+      <p>Un chemin sur la carte se décompose exactement de cette façon : des traversées de salles, d'une porte à une autre, séparées par des pas d'une salle à la suivante. Le plus court chemin de la carte a donc la même longueur que le plus court chemin du graphe, d'une porte gauche de la première colonne à une porte droite de la dernière. On a remplacé 625 cases par 100 nœuds, et le gain croîtra avec la taille des salles.</p>
+<pre><code class="language-python">
+def gadget_graph(template, tables):
+    n = len(template)
+    graph = {}
+
+    def link(a, b, w):
+        graph.setdefault(a, []).append((b, w))
+        graph.setdefault(b, []).append((a, w))
+
+    for r in range(n):
+        for c in range(n):
+            table = tables[template[r][c]]
+            for i in range(4):
+                for j in range(i + 1, 4):
+                    if table[i][j] is not None:
+                        link((r, c, i), (r, c, j), table[i][j])
+            if c + 1 &lt; n:
+                link((r, c, RIGHT), (r, c + 1, LEFT), 1)
+            if r + 1 &lt; n:
+                link((r, c, BOTTOM), (r + 1, c, TOP), 1)
+    return graph
+</code></pre>
+      <p>Un nœud est un triplet (ligne, colonne, porte). Le graphe est stocké comme une <strong>liste d'adjacence</strong> : à chaque nœud, un dictionnaire associe la liste de ses voisins, avec le poids de l'arête qui y mène.</p>
+
+      <h3>L'algorithme de Dijkstra</h3>
+      <p>Le parcours en largeur ne convient plus : il suppose que chaque arête vaut un pas, alors qu'ici une arête peut en valoir 1 ou 8. L'<strong>algorithme de Dijkstra</strong> généralise le parcours en largeur aux poids positifs. Chaque nœud reçoit une <em>distance provisoire</em>, d'abord infinie, sauf pour les points de départ (0). À chaque étape, on prend le nœud en attente dont la distance provisoire est la plus petite. Cette distance est alors définitive : tout autre chemin passerait par un nœud en attente, déjà au moins aussi loin, puis ajouterait des poids positifs. On met ensuite à jour ses voisins, si passer par lui les rapproche.</p>
+      <p>Pour trouver rapidement le plus petit nœud en attente, on range les nœuds dans un <strong>tas</strong>, une structure qui donne toujours son plus petit élément en un temps proportionnel au logarithme de sa taille. En Python, c'est le module <code>heapq</code>. Un nœud peut y figurer plusieurs fois, avec des distances de plus en plus petites ; on ignore les entrées périmées au moment de les retirer.</p>
+<pre><code class="language-python">
+def dijkstra(graph, start):
+    dist = {start: 0}
+    heap = [(0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d &gt; dist[u]:
+            continue
+        for v, w in graph.get(u, ()):
+            if d + w &lt; dist.get(v, float("inf")):
+                dist[v] = d + w
+                heapq.heappush(heap, (d + w, v))
+    return dist
+</code></pre>
+      <p>La figure&nbsp;5 exécute l'algorithme sur le graphe des portes de la carte de 25&nbsp;×&nbsp;25. Les nombres inscrits près des nœuds sont leurs distances, provisoires (en or) ou définitives (en vert).</p>
+
+      <figure class="figure wide" id="fig-gadget">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> La carte sans expansion, réduite aux portes de ses 25 salles. Les courbes relient les portes d'une même salle ; leur longueur en pas est inscrite dessus. Les segments courts entre deux salles valent un pas. Le nœud rouge est le dernier extrait.</figcaption>
+      </figure>
+
+      <p>Le résultat, 40 pas, est celui du parcours en largeur de la figure&nbsp;3. Le chemin en or suit les mêmes salles. On remarque aussi que de nombreux nœuds ne sont jamais atteints : les portes des salles <code>9</code>, par exemple, ne mènent nulle part.</p>
+
+      <h2 id="blocs" data-toc="Un bloc se comporte comme une salle">Un bloc se comporte comme une salle</h2>
+      <h3>L'idée</h3>
+      <p>Nous savons traverser une carte faite de salles ordinaires, à condition de connaître leurs tableaux. Après une expansion, la carte n'est plus faite de salles mais de <strong>blocs</strong> : chaque nom du gabarit de départ est devenu un gabarit entier, soit 5&nbsp;×&nbsp;5 salles. Si chaque bloc pouvait lui aussi se résumer par un tableau de 4&nbsp;×&nbsp;4, on pourrait réutiliser exactement le même calcul, un niveau plus haut.</p>
+      <p>Appelons <strong>niveau</strong> la profondeur d'un bloc : une salle en mode ordinaire est au niveau 0 ; un gabarit dont chaque nom est remplacé par un plan est au niveau 1 ; un gabarit dont chaque nom est remplacé par un bloc de niveau <var>k</var> est au niveau <var>k</var>&nbsp;+&nbsp;1. La carte de l'énoncé, après huit expansions, est un bloc <code>T</code> de niveau 9.</p>
+
+      <h3>Un obstacle, puis une observation</h3>
+      <p>Il y a un obstacle. Un bloc de niveau 1 est entouré d'un mur percé de cinq ouvertures par côté, une par salle du bord. Un bloc de niveau 2 en a 25 par côté, un bloc de niveau 9 près de deux millions. Un tableau entre toutes ces ouvertures serait aussi impraticable que la carte elle-même.</p>
+      <p>Regardons pourtant ces ouvertures de plus près. La figure&nbsp;6 montre un bloc de niveau 1 ou 2, et indique pour chaque ouverture si elle rejoint une autre ouverture du même bloc.</p>
+
+      <figure class="figure wide" id="fig-dead">
+        <div class="stage"></div>
+        <figcaption><b>Figure 6.</b> Les ouvertures des murs extérieurs d'un bloc. En or, les ouvertures du milieu des côtés ; en vert, les autres ouvertures reliées à une ouverture ; en rouge, les culs-de-sac. Au survol, la partie du bloc accessible depuis l'ouverture est teintée.</figcaption>
+      </figure>
+
+      <p>Dans tous les blocs de l'exemple, seules les ouvertures situées au milieu d'un côté communiquent entre elles. Toutes les autres débouchent sur une impasse. Un chemin le plus court n'a aucune raison d'emprunter une impasse : il devrait en ressortir par l'endroit où il est entré. Pour un voyageur qui traverse la carte, un bloc n'a donc que quatre portes utiles, au milieu de ses côtés, exactement comme une salle.</p>
+      <p>La même propriété vaut pour l'entrée réelle, à chaque niveau et pour chacun de ses 36 types : le plan semble avoir été conçu dans ce but. Elle n'est cependant pas garantie par l'énoncé, et une solution honnête doit la vérifier plutôt que la supposer.</p>
+
+      <h3>Vérifier l'observation</h3>
+      <p>La vérification se fait sur le graphe des portes du gabarit. Les ouvertures extérieures d'un bloc de niveau <var>k</var>&nbsp;+&nbsp;1 sont les portes de ses sous-blocs situées sur le bord. Pour chaque ouverture qui n'est pas au milieu d'un côté, on explore la partie du graphe qu'elle atteint (par un parcours en profondeur, avec une pile) et l'on s'arrête en erreur si l'on rencontre une autre ouverture extérieure.</p>
+<pre><code class="language-python">
+def check_dead_ends(graph, middle, others):
+    outer = set(middle) | set(others)
+    for door in others:
+        seen, stack = {door}, [door]
+        while stack:
+            for v, _ in graph.get(stack.pop(), ()):
+                if v not in seen:
+                    if v in outer:
+                        raise ValueError(f"doorway {door} is not a dead end")
+                    seen.add(v)
+                    stack.append(v)
+</code></pre>
+      <p>Ce test ne regarde que les portes des sous-blocs, et non les ouvertures plus fines qu'ils contiennent. C'est suffisant : ces ouvertures plus fines ont été vérifiées au niveau précédent, où elles étaient déjà des impasses de leur sous-bloc. Par <strong>récurrence</strong> sur les niveaux, aucune ouverture autre que les quatre portes du milieu ne mène nulle part.</p>
+
+      <h2 id="niveaux" data-toc="Remonter les niveaux">Remonter les niveaux</h2>
+      <p>Tout est en place. Pour obtenir le tableau d'un bloc de niveau <var>k</var>&nbsp;+&nbsp;1, on construit le graphe des portes de son gabarit avec les tableaux du niveau <var>k</var>, on vérifie les impasses, puis on lance l'algorithme de Dijkstra depuis chacune de ses quatre portes du milieu.</p>
+<pre><code class="language-python">
+def expand(rooms, tables):
+    new = {}
+    for name, (template, _) in rooms.items():
+        graph = gadget_graph(template, tables)
+        middle, others = outer_doors(len(template))
+        check_dead_ends(graph, middle, others)
+        table = []
+        for a in middle:
+            dist = dijkstra(graph, a)
+            table.append([dist.get(b) for b in middle])
+        new[name] = table
+    return new
+</code></pre>
+      <p>Le calcul complet part des plans, au niveau 0, puis remonte un niveau par expansion, plus un pour le déploiement final en mode ordinaire. La réponse est la distance entre la porte gauche et la porte droite du bloc de départ. Elle couvre aussi les autres cases de la colonne de gauche : ce sont des murs ou des impasses, qui ne peuvent pas mener à droite.</p>
+<pre><code class="language-python">
+def crossing(rooms, expansions, root=ROOT):
+    tables = {name: mundane(plan) for name, (_, plan) in rooms.items()}
+    for _ in range(expansions + 1):
+        tables = expand(rooms, tables)
+    return tables[root][LEFT][RIGHT]
+</code></pre>
+      <p>La figure&nbsp;7 affiche le tableau de chaque type de bloc, niveau par niveau. Le tableau du bas donne la distance de gauche à droite du bloc <code>T</code>, qui est la réponse quand ce bloc est la carte entière.</p>
+
+      <figure class="figure" id="fig-levels">
+        <div class="stage"></div>
+        <figcaption><b>Figure 7.</b> Le tableau d'un bloc de l'exemple au niveau choisi, et le même tableau dessiné : les quatre portes et leurs liaisons, avec leur longueur. Au niveau 9, la carte de l'énoncé : 19&nbsp;472&nbsp;200 pas.</figcaption>
+      </figure>
+
+      <p>Deux remarques. D'abord, le bloc <code>T</code> ne relie pas les mêmes portes que la salle <code>T</code> : au niveau 0, ses quatre portes communiquent ; à partir du niveau 1, seules la gauche et la droite restent reliées. Le schéma de liaisons d'un bloc dépend de son gabarit, pas de son plan. Il se stabilise ensuite dans l'exemple. Ensuite, la distance est multipliée par un peu plus de 5 à chaque niveau, et ce rapport tend vers 5, le facteur d'agrandissement de la carte : la longueur du chemin finit par être proportionnelle à la largeur de la carte, environ deux fois celle-ci.</p>
+      <p>Les tests comparent cette méthode à un parcours en largeur sur la carte réellement dépliée, avec 0, 1 et 2 expansions (cartes de 25, 125 et 625 cases de côté) : 40, 222 et 1&nbsp;168 pas dans les deux cas. Sur l'entrée, le calcul des neuf niveaux prend environ 0,3 seconde.</p>
+
+      <h2 id="chemin" data-toc="À quoi ressemble le chemin">À quoi ressemble le chemin</h2>
+      <p>Les tableaux donnent la longueur du chemin, pas le chemin lui-même. On peut pourtant le reconstruire, un niveau à la fois. Dans le bloc de niveau 9, l'algorithme de Dijkstra indique quels sous-blocs le chemin traverse, et par quelles portes. Chacune de ces traversées est elle-même un plus court chemin dans un bloc de niveau 8, que l'on peut détailler de la même façon, et ainsi de suite jusqu'aux cases.</p>
+      <p>La figure&nbsp;8 permet de descendre ainsi dans la carte de l'exemple. En cliquant sur un sous-bloc traversé, on y entre ; les boutons du haut permettent de remonter.</p>
+
+      <figure class="figure wide" id="fig-zoom">
+        <div class="stage"></div>
+        <figcaption><b>Figure 8.</b> Le plus court chemin de la carte de l'exemple (niveau 9), décomposé en traversées de sous-blocs. Au niveau 0, le chemin est tracé case par case, avec la distance depuis la porte d'entrée. Un sous-bloc traversé deux fois s'ouvre sur sa première traversée, puis sur la seconde au clic suivant.</figcaption>
+      </figure>
+
+      <p>Au niveau 9, le chemin traverse sept sous-blocs. Il en entre dans certains par une porte du haut ou du bas : le chemin le plus court ne va pas toujours tout droit. On peut ainsi vérifier, à chaque niveau, que la longueur affichée est bien la somme des traversées de sous-blocs et des pas entre eux.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : la dernière étoile</h2>
+      <p>Le douzième jour n'a pas de second problème. Le récit se termine : les fournitures arrivent enfin au service de réception, et la seconde étoile est accordée une fois que les vingt-trois autres ont été obtenues. Il n'y a donc rien à ajouter au code.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Le fichier <code>days/day12/solution.py</code> :</p>
+<!-- code:days/day12/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 12: Unfathomable Workshop."""
+
+import heapq
+import re
+import sys
+from collections import deque
+from pathlib import Path
+
+ROOT = "T"
+EXPANSIONS = 8
+
+# The four doorways of a room, in this order: top, right, bottom, left.
+TOP, RIGHT, BOTTOM, LEFT = range(4)
+STEPS = ((-1, 0), (0, 1), (1, 0), (0, -1))
+
+
+def parse(text):
+    """Map each room name to (template, plan), two lists of strings.
+
+    The template is the square grid of room names used in recursive mode,
+    the plan the square grid of walls and floors used in mundane mode.
+    """
+    rooms = {}
+    for name, body in re.findall(r'Room "(.)":\s*\n(.*?)(?=Room "|\Z)', text, re.S):
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        n = len(lines) // 2
+        rooms[name] = (lines[:n], lines[n:])
+    return rooms
+
+
+def door_cells(n):
+    """Coordinates of the four doorways of an n x n plan (top, right, bottom, left)."""
+    m = n // 2
+    return [(0, m), (m, n - 1), (n - 1, m), (m, 0)]
+
+
+def bfs(plan, start):
+    """Fewest steps from start to every floor cell of a plan."""
+    n = len(plan)
+    dist = {start: 0}
+    queue = deque([start])
+    while queue:
+        r, c = queue.popleft()
+        for dr, dc in STEPS:
+            nxt = (r + dr, c + dc)
+            if 0 &lt;= nxt[0] &lt; n and 0 &lt;= nxt[1] &lt; n and plan[nxt[0]][nxt[1]] == "." and nxt not in dist:
+                dist[nxt] = dist[(r, c)] + 1
+                queue.append(nxt)
+    return dist
+
+
+def mundane(plan):
+    """4 x 4 table of fewest steps between the doorways of a plan (None: no path)."""
+    n = len(plan)
+    doors = door_cells(n)
+    # Adjacent rooms only meet if every wall opens exactly in its middle.
+    openings = {(r, c) for r in range(n) for c in range(n)
+                if plan[r][c] == "." and (r in (0, n - 1) or c in (0, n - 1))}
+    if n % 2 == 0 or openings != set(doors):
+        raise ValueError("each outer wall must open in its middle, and only there")
+    table = []
+    for a in doors:
+        dist = bfs(plan, a)
+        table.append([dist.get(b) for b in doors])
+    return table
+
+
+def gadget_graph(template, tables):
+    """Weighted graph whose nodes are the doorways (row, col, door) of every
+    room of a template, each room being reduced to its table of distances."""
+    n = len(template)
+    graph = {}
+
+    def link(a, b, w):
+        graph.setdefault(a, []).append((b, w))
+        graph.setdefault(b, []).append((a, w))
+
+    for r in range(n):
+        for c in range(n):
+            table = tables[template[r][c]]
+            for i in range(4):
+                for j in range(i + 1, 4):
+                    if table[i][j] is not None:
+                        link((r, c, i), (r, c, j), table[i][j])
+            # One step through the wall shared with the neighbour.
+            if c + 1 &lt; n:
+                link((r, c, RIGHT), (r, c + 1, LEFT), 1)
+            if r + 1 &lt; n:
+                link((r, c, BOTTOM), (r + 1, c, TOP), 1)
+    return graph
+
+
+def dijkstra(graph, start):
+    dist = {start: 0}
+    heap = [(0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d &gt; dist[u]:
+            continue
+        for v, w in graph.get(u, ()):
+            if d + w &lt; dist.get(v, float("inf")):
+                dist[v] = d + w
+                heapq.heappush(heap, (d + w, v))
+    return dist
+
+
+def outer_doors(n):
+    """Every doorway on the outer walls of an n x n template, with the middle
+    ones (the doorways of the whole block) listed apart, top, right, bottom, left."""
+    m = n // 2
+    middle = [(0, m, TOP), (m, n - 1, RIGHT), (n - 1, m, BOTTOM), (m, 0, LEFT)]
+    others = []
+    for i in range(n):
+        if i != m:
+            others += [(0, i, TOP), (i, n - 1, RIGHT), (n - 1, i, BOTTOM), (i, 0, LEFT)]
+    return middle, others
+
+
+def check_dead_ends(graph, middle, others):
+    """The method relies on this: an outer doorway that is not in the middle
+    of its wall leads to no other outer doorway, so it is a dead end."""
+    outer = set(middle) | set(others)
+    for door in others:
+        seen, stack = {door}, [door]
+        while stack:
+            for v, _ in graph.get(stack.pop(), ()):
+                if v not in seen:
+                    if v in outer:
+                        raise ValueError(f"doorway {door} is not a dead end")
+                    seen.add(v)
+                    stack.append(v)
+
+
+def expand(rooms, tables):
+    """Tables of the rooms one level up: each room becomes a block made of its
+    template, whose doorways are those in the middle of its outer walls."""
+    new = {}
+    for name, (template, _) in rooms.items():
+        graph = gadget_graph(template, tables)
+        middle, others = outer_doors(len(template))
+        check_dead_ends(graph, middle, others)
+        table = []
+        for a in middle:
+            dist = dijkstra(graph, a)
+            table.append([dist.get(b) for b in middle])
+        new[name] = table
+    return new
+
+
+def crossing(rooms, expansions, root=ROOT):
+    """Fewest steps from the left wall to the right wall of the whole workshop."""
+    tables = {name: mundane(plan) for name, (_, plan) in rooms.items()}
+    # The root template, deployed in mundane mode, is one expansion of the plans;
+    # each recursive expansion adds one more level.
+    for _ in range(expansions + 1):
+        tables = expand(rooms, tables)
+    return tables[root][LEFT][RIGHT]
+
+
+def part1(rooms):
+    return crossing(rooms, EXPANSIONS)
+
+
+def main():
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else Path(__file__).parents[2] / "inputs" / "day12.txt"
+    rooms = parse(path.read_text())
+    print("Part 1:", part1(rooms))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir la réponse à partir de sa propre entrée, placée dans <code>inputs/day12.txt</code> :</p>
+<pre><code>python3 days/day12/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>La <strong>complexité</strong> d'un algorithme décrit comment son temps de calcul croît avec la taille des données ; on la note <var>O</var>(…) en ne gardant que le terme dominant. Notons <var>R</var> le nombre de types de salles, <var>n</var> le côté d'un plan ou d'un gabarit et <var>L</var> le nombre de niveaux (les expansions plus une).</p>
+      <ul>
+        <li><strong>Niveau 0.</strong> Quatre parcours en largeur par salle, chacun sur <var>n</var><sup>2</sup> cases : <var>O</var>(<var>R</var>&nbsp;<var>n</var><sup>2</sup>).</li>
+        <li><strong>Un niveau.</strong> Pour chaque type, le graphe des portes a 4<var>n</var><sup>2</sup> nœuds et un nombre d'arêtes du même ordre. Les quatre exécutions de Dijkstra coûtent <var>O</var>(<var>n</var><sup>2</sup> log <var>n</var>). La vérification des impasses explore le graphe depuis chacune des 4(<var>n</var>&nbsp;−&nbsp;1) ouvertures qui ne sont pas au milieu : <var>O</var>(<var>n</var><sup>3</sup>) dans le pire cas. Sur l'entrée, ces explorations s'arrêtent vite, car les impasses sont courtes.</li>
+        <li><strong>Au total.</strong> <var>O</var>(<var>L</var>&nbsp;<var>R</var>&nbsp;<var>n</var><sup>3</sup>), soit quelques millions d'opérations élémentaires pour <var>L</var>&nbsp;=&nbsp;9, <var>R</var>&nbsp;=&nbsp;36 et <var>n</var>&nbsp;=&nbsp;19. Le coût est <em>linéaire</em> en nombre de niveaux, alors que la carte grandit exponentiellement avec eux.</li>
+        <li><strong>Mémoire.</strong> Les tableaux de tous les types (16 nombres chacun) et un seul graphe à la fois : <var>O</var>(<var>R</var>&nbsp;+&nbsp;<var>n</var><sup>2</sup>).</li>
+      </ul>
+      <p>Les distances, elles, grandissent vite. Sur l'entrée, la réponse dépasse 10<sup>15</sup> pas, environ 170 fois la largeur de la carte, et la distance est multipliée par environ 30,9 à chaque niveau, alors que la carte ne s'élargit que d'un facteur 19. Contrairement à l'exemple, le chemin y est donc de plus en plus sinueux à mesure que l'on regarde de près. Les entiers de Python n'ont pas de limite de taille ; l'outil ci-dessous utilise <code>BigInt</code> en JavaScript pour la même raison.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Une porte décentrée</h3>
+      <p>Si un mur s'ouvrait ailleurs qu'en son milieu, ou s'ouvrait plusieurs fois, deux salles voisines pourraient ne pas se faire face, et le résumé par quatre portes serait faux. <code>mundane</code> refuse un tel plan, comme un plan de côté pair, qui n'a pas de milieu.</p>
+      <h3>Une ouverture qui ne serait pas une impasse</h3>
+      <p>Si un bloc reliait une ouverture décentrée à une autre ouverture, <code>check_dead_ends</code> lèverait une erreur plutôt que de donner une réponse fausse. Il faudrait alors conserver davantage de portes par bloc, au prix de tableaux plus grands à chaque niveau.</p>
+      <h3>Aucun chemin</h3>
+      <p>Si aucun chemin ne traverse la carte, le tableau contient <code>None</code> et la fonction renvoie <code>None</code>. C'est le cas, dans l'exemple, d'une carte formée d'un bloc <code>9</code>.</p>
+      <h3>Aucune expansion</h3>
+      <p>Avec zéro expansion, la boucle n'est exécutée qu'une fois : on déploie directement le gabarit de départ en mode ordinaire. On retrouve les 40 pas de l'énoncé.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre plan de l'atelier, et choisir la salle de départ et le nombre d'expansions. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 9.</b> Le plus court chemin de gauche à droite après le nombre d'expansions choisi, et la même distance à chaque niveau intermédiaire.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Haut et bas.</strong> Adaptez le code pour calculer le plus court chemin de la ligne du haut à la ligne du bas. Faut-il recalculer quoi que ce soit&nbsp;?</li>
+        <li><strong>Compter les cases.</strong> Combien de cases de sol la carte de l'exemple compte-t-elle après huit expansions&nbsp;? Indice : comptez les sols de chaque type au niveau 0, puis exprimez le nombre de sols d'un bloc à partir de ceux de ses sous-blocs.</li>
+        <li><strong>Le chemin complet.</strong> Écrivez une fonction qui renvoie, pour un niveau donné, la suite des traversées de sous-blocs du chemin le plus court, comme dans la figure&nbsp;8. Utilisez-la pour donner les coordonnées de la case atteinte après un million de pas, sans construire la carte.</li>
+        <li><strong>Lever l'hypothèse.</strong> Supposons qu'un bloc ait des ouvertures décentrées qui communiquent. Quelles portes faudrait-il garder dans son résumé&nbsp;? Combien y en aurait-il au niveau <var>k</var>&nbsp;?</li>
+        <li><strong>Le rapport limite.</strong> Dans l'exemple, la distance est multipliée par un nombre qui tend vers 5 à chaque niveau. Pourquoi ne peut-elle pas être multipliée par moins de 5 à long terme&nbsp;? Qu'indique un rapport plus grand que le facteur d'agrandissement, comme pour l'entrée&nbsp;?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day12.js"></script>
+</body>
+</html>

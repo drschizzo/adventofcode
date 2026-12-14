@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 12 · Unfathomable Workshop — Advent of Code 2026</title>
+  <meta name="description" content="Crossing a workshop made of rooms nested nine levels deep, by summing up each block by the distances between its four doorways. A step-by-step explanation of the day 12 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="12">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 12 · December 12, 2026</p>
+    <h1>Unfathomable Workshop</h1>
+    <p class="lead">To deliver the supplies, we have to cross Santa's workshop from one side to the other along the shortest path. The workshop's schematic is recursive: a room can be filled with other rooms, which are themselves filled with rooms, and so on, nine levels deep. The final map is trillions of cells wide; building it is out of the question. Notice, though, that a room only communicates with its neighbours through four doorways. Seen from outside, it comes down to the distances between those doorways. It then remains to observe that a block of rooms also opens, in practice, through four doorways only, and we can climb the levels one at a time while handling nothing larger than tables of four rows and four columns.</p>
+    <ul class="tags"><li>grids</li><li>breadth-first search</li><li>Dijkstra's algorithm</li><li>weighted graphs</li><li>recursion</li><li>self-similar structures</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">The puzzle in brief</h2>
+      <p>The schematic of the workshop (the puzzle input) describes several <strong>room types</strong>, each named by a single character. Each type comes in two forms, two square grids of the same size:</p>
+      <ul>
+        <li>a <strong>template</strong>, a grid of room names, used when the room is deployed in <em>recursive mode</em>: the room is then filled with the rooms its template names;</li>
+        <li>a <strong>plan</strong>, a grid of walls <code>#</code> and floor <code>.</code>, used in <em>mundane mode</em>. Each outer wall of a plan has a single opening, in its middle: a <strong>doorway</strong> to the neighbouring room.</li>
+      </ul>
+      <p>We start from the template of room <code>T</code>. A <strong>recursive expansion</strong> replaces every name on the map with the template of the corresponding room. After eight expansions, every name is replaced with the plan of its room. The result is a huge grid of walls and floor, in which we move one cell at a time, up, down, left or right. We need the fewest steps from a floor cell in the leftmost column to a floor cell in the rightmost column.</p>
+
+      <h2 id="exemple">Understanding the example</h2>
+      <h3>Four rooms</h3>
+      <p>The example describes four room types, named <code>T</code>, <code>t</code>, <code>9</code> and <code>2</code>, each on a 5&nbsp;×&nbsp;5 grid. Figure&nbsp;1 shows their two forms side by side. In the template, each name is coloured by its type; the same colours are used in every figure.</p>
+
+      <figure class="figure" id="fig-rooms">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The two forms of each room of the example. On the left, the template: the rooms that fill it in recursive mode. On the right, the plan: walls in dark grey, floor in light, doorways outlined in gold.</figcaption>
+      </figure>
+
+      <p>From the outside, the four plans look alike: a solid wall with a doorway in the middle of each side. They differ inside. In room <code>T</code>, all four doorways communicate. In room <code>9</code>, none leads to another: each doorway opens onto a dead end. Rooms <code>t</code> and <code>2</code> connect their doorways in pairs.</p>
+
+      <h3>Unfolding the workshop</h3>
+      <p>Figure&nbsp;2 goes through the steps of the puzzle statement. The template of <code>T</code> is a map of 5&nbsp;×&nbsp;5 names. In mundane mode, each name becomes a plan of 5&nbsp;×&nbsp;5 cells, and the map is 25&nbsp;×&nbsp;25 cells. An expansion, on the other hand, replaces each name with a template, and the map becomes a grid of 25&nbsp;×&nbsp;25 names, then of 125&nbsp;×&nbsp;125 cells in mundane mode. The thin lines mark the 25 blocks that come from the starting template.</p>
+
+      <figure class="figure wide" id="fig-unfold">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> The first steps of unfolding the example. Floor cells are tinted with the colour of their room, so that the template can be recognised in the plan.</figcaption>
+      </figure>
+
+      <p>Each expansion multiplies the width of the map by 5. With no expansion, it is 5&nbsp;×&nbsp;5&nbsp;=&nbsp;25 cells wide; after eight expansions, 5<sup>10</sup>&nbsp;=&nbsp;9,765,625 cells. The map then has nearly 10<sup>14</sup> cells.</p>
+
+      <h3>The shortest path on a small map</h3>
+      <p>On a map of reasonable size, this is a classic problem. It is solved with a <strong>breadth-first search</strong>: we start from every starting cell at once, at distance 0; we then mark their free neighbours at distance 1, the neighbours of those at distance 2, and so on. A queue guarantees that cells are handled in order of distance. The first cell of the rightmost column to be reached gives the answer. Figure&nbsp;3 runs this search.</p>
+
+      <figure class="figure wide" id="fig-bfs">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> Breadth-first search from every opening of the leftmost column. The green area grows by one step at a time. When it touches the rightmost column, a shortest path appears in gold.</figcaption>
+      </figure>
+
+      <p>With no expansion, we find the 40 steps of the statement; after one expansion, 222 steps are needed. Note that only five cells of the leftmost column are floor: the left doorways of the rooms in the first column. The rest of the edge is wall.</p>
+
+      <h2 id="deplier" data-toc="Why not unfold everything">Why not unfold everything</h2>
+      <p>Breadth-first search visits each cell at most once, so its cost is proportional to the number of cells. For the example unfolded eight times, that is nearly 10<sup>14</sup> cells, or hundreds of terabytes just to remember which ones have been visited.</p>
+      <p>The real input is much larger. It describes 36 room types, each 19&nbsp;×&nbsp;19 cells. After eight expansions, the map is 19<sup>10</sup>, about 6.1&nbsp;×&nbsp;10<sup>12</sup>, cells wide. We must find the length of the path without ever building the map.</p>
+      <p>One property of the map helps: it is <strong>self-similar</strong>. It is made of blocks that are themselves made of smaller blocks, following the same rules. Two blocks of the same type at the same level are identical, wherever they are on the map. If we know how to cross one block, we never need to repeat that work for its copies.</p>
+
+      <h2 id="portes" data-toc="A room seen from its doorways">A room seen from its doorways</h2>
+      <p>Let us start with a single room in mundane mode. A path that goes through this room enters it through a doorway and leaves it through a doorway: there is no other opening. For a traveller crossing the map, a single thing matters about the room: how many steps does it take to go from one of its doorways to another without leaving it?</p>
+      <p>With four doorways there are sixteen such questions. We store the answers in a 4&nbsp;×&nbsp;4 <strong>distance table</strong>: entry (<var>i</var>, <var>j</var>) holds the number of steps from doorway <var>i</var> to doorway <var>j</var>, or a mark saying that there is no path. The table is symmetric, since a path can always be walked backwards, and its diagonal is zero. It is filled by four breadth-first searches in the plan of the room, one per doorway. Figure&nbsp;4 shows them.</p>
+
+      <figure class="figure" id="fig-doors">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> Breadth-first search inside a room, from the chosen doorway. Each floor cell reached shows its distance to that doorway. The corresponding row of the table can be read on the other doorways.</figcaption>
+      </figure>
+
+      <p>Doorways are numbered in the order top, right, bottom, left. In the code they are named by constants, which makes the tables easier to read:</p>
+<pre><code class="language-python">
+TOP, RIGHT, BOTTOM, LEFT = range(4)
+
+def door_cells(n):
+    m = n // 2
+    return [(0, m), (m, n - 1), (n - 1, m), (m, 0)]
+</code></pre>
+      <p>The function <code>mundane</code> computes the table of a room in mundane mode. It first checks that each outer wall opens in its middle and nowhere else, because everything that follows depends on it: two neighbouring rooms only communicate if their doorways face each other. It then runs a breadth-first search from each doorway. The value <code>None</code> stands for the absence of a path.</p>
+<pre><code class="language-python">
+def mundane(plan):
+    n = len(plan)
+    doors = door_cells(n)
+    openings = {(r, c) for r in range(n) for c in range(n)
+                if plan[r][c] == "." and (r in (0, n - 1) or c in (0, n - 1))}
+    if n % 2 == 0 or openings != set(doors):
+        raise ValueError("each outer wall must open in its middle, and only there")
+    table = []
+    for a in doors:
+        dist = bfs(plan, a)
+        table.append([dist.get(b) for b in doors])
+    return table
+</code></pre>
+      <p>For room <code>T</code> of the example, for instance, it takes 6 steps from the left doorway to the right one, and 8 from the left doorway to the top one.</p>
+
+      <h2 id="graphe" data-toc="The map reduced to its doorways">The map reduced to its doorways</h2>
+      <h3>A weighted graph</h3>
+      <p>Back to the 25&nbsp;×&nbsp;25 map: let us replace each of its 25 rooms with its table. What remains is a <strong>graph</strong>: a set of points, the <strong>nodes</strong>, joined by <strong>edges</strong>. The nodes are the 100 doorways of the 25 rooms. Two kinds of edges join them:</p>
+      <ul>
+        <li>inside a room, an edge joins two doorways between which a path exists. Its length, or <strong>weight</strong>, is the distance read in the table;</li>
+        <li>between two neighbouring rooms, the right doorway of one faces the left doorway of the other (likewise for bottom and top). A single step separates them: the edge has weight 1.</li>
+      </ul>
+      <p>A path on the map breaks down in exactly this way: crossings of rooms, from one doorway to another, separated by single steps from one room to the next. The shortest path on the map therefore has the same length as the shortest path in the graph, from a left doorway of the first column to a right doorway of the last. We have replaced 625 cells with 100 nodes, and the saving grows with the size of the rooms.</p>
+<pre><code class="language-python">
+def gadget_graph(template, tables):
+    n = len(template)
+    graph = {}
+
+    def link(a, b, w):
+        graph.setdefault(a, []).append((b, w))
+        graph.setdefault(b, []).append((a, w))
+
+    for r in range(n):
+        for c in range(n):
+            table = tables[template[r][c]]
+            for i in range(4):
+                for j in range(i + 1, 4):
+                    if table[i][j] is not None:
+                        link((r, c, i), (r, c, j), table[i][j])
+            if c + 1 &lt; n:
+                link((r, c, RIGHT), (r, c + 1, LEFT), 1)
+            if r + 1 &lt; n:
+                link((r, c, BOTTOM), (r + 1, c, TOP), 1)
+    return graph
+</code></pre>
+      <p>A node is a triple (row, column, doorway). The graph is stored as an <strong>adjacency list</strong>: a dictionary maps each node to the list of its neighbours, together with the weight of the edge leading to each.</p>
+
+      <h3>Dijkstra's algorithm</h3>
+      <p>Breadth-first search no longer fits: it assumes that each edge is worth one step, whereas here an edge may be worth 1 or 8. <strong>Dijkstra's algorithm</strong> extends breadth-first search to positive weights. Each node gets a <em>tentative distance</em>, infinite at first, except for the starting points (0). At each step, we take the waiting node with the smallest tentative distance. That distance is then final: any other path would go through a waiting node, already at least as far, and then add positive weights. We then update its neighbours, if going through it brings them closer.</p>
+      <p>To find the smallest waiting node quickly, nodes are kept in a <strong>heap</strong>, a structure that always yields its smallest element in time proportional to the logarithm of its size. In Python, this is the <code>heapq</code> module. A node may appear in it several times, with smaller and smaller distances; outdated entries are skipped when they come out.</p>
+<pre><code class="language-python">
+def dijkstra(graph, start):
+    dist = {start: 0}
+    heap = [(0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d &gt; dist[u]:
+            continue
+        for v, w in graph.get(u, ()):
+            if d + w &lt; dist.get(v, float("inf")):
+                dist[v] = d + w
+                heapq.heappush(heap, (d + w, v))
+    return dist
+</code></pre>
+      <p>Figure&nbsp;5 runs the algorithm on the doorway graph of the 25&nbsp;×&nbsp;25 map. The numbers next to the nodes are their distances, tentative (in gold) or final (in green).</p>
+
+      <figure class="figure wide" id="fig-gadget">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> The map with no expansion, reduced to the doorways of its 25 rooms. The curves join doorways of the same room; their length in steps is written on them. The short segments between two rooms are worth one step. The red node is the last one taken.</figcaption>
+      </figure>
+
+      <p>The result, 40 steps, is that of the breadth-first search of figure&nbsp;3, and the golden path goes through the same rooms. Many nodes are never reached: the doorways of the <code>9</code> rooms, for instance, lead nowhere.</p>
+
+      <h2 id="blocs" data-toc="A block behaves like a room">A block behaves like a room</h2>
+      <h3>The idea</h3>
+      <p>We know how to cross a map made of mundane rooms, provided we know their tables. After one expansion, the map is no longer made of rooms but of <strong>blocks</strong>: each name of the starting template has become a whole template, that is 5&nbsp;×&nbsp;5 rooms. If each block could also be summed up by a 4&nbsp;×&nbsp;4 table, we could reuse exactly the same computation, one level up.</p>
+      <p>Let us call the depth of a block its <strong>level</strong>: a room in mundane mode is at level 0; a template whose names are all replaced by plans is at level 1; a template whose names are all replaced by blocks of level <var>k</var> is at level <var>k</var>&nbsp;+&nbsp;1. The map of the puzzle, after eight expansions, is a block <code>T</code> of level 9.</p>
+
+      <h3>An obstacle, then an observation</h3>
+      <p>There is an obstacle. A level-1 block is surrounded by a wall with five openings per side, one per room on the edge. A level-2 block has 25 per side, a level-9 block nearly two million. A table between all these openings would be as impractical as the map itself.</p>
+      <p>Let us look at these openings more closely, though. Figure&nbsp;6 shows a block of level 1 or 2 and tells, for each opening, whether it joins another opening of the same block.</p>
+
+      <figure class="figure wide" id="fig-dead">
+        <div class="stage"></div>
+        <figcaption><b>Figure 6.</b> The openings in the outer walls of a block. In gold, the openings in the middle of a side; in green, the other openings joined to an opening; in red, dead ends. On hover, the part of the block reachable from the opening is tinted.</figcaption>
+      </figure>
+
+      <p>In every block of the example, only the openings in the middle of a side communicate with each other. All the others lead into a dead end. A shortest path has no reason to enter a dead end: it would have to come back out the way it went in. For a traveller crossing the map, a block therefore has only four useful doorways, in the middle of its sides, exactly like a room.</p>
+      <p>The same holds for the real input, at every level and for each of its 36 types: the schematic seems to have been designed with this in mind. The statement does not guarantee it, however, and an honest solution should check it rather than assume it.</p>
+
+      <h3>Checking the observation</h3>
+      <p>The check is done on the doorway graph of the template. The outer openings of a block of level <var>k</var>&nbsp;+&nbsp;1 are the doorways of its sub-blocks that lie on the edge. For each opening that is not in the middle of a side, we explore the part of the graph it reaches (with a depth-first search, using a stack), and stop with an error if another outer opening turns up.</p>
+<pre><code class="language-python">
+def check_dead_ends(graph, middle, others):
+    outer = set(middle) | set(others)
+    for door in others:
+        seen, stack = {door}, [door]
+        while stack:
+            for v, _ in graph.get(stack.pop(), ()):
+                if v not in seen:
+                    if v in outer:
+                        raise ValueError(f"doorway {door} is not a dead end")
+                    seen.add(v)
+                    stack.append(v)
+</code></pre>
+      <p>This test only looks at the doorways of the sub-blocks, not at the finer openings inside them. That is enough: those finer openings were checked at the previous level, where they were already dead ends of their sub-block. By <strong>induction</strong> on the levels, no opening other than the four middle doorways leads anywhere.</p>
+
+      <h2 id="niveaux" data-toc="Climbing the levels">Climbing the levels</h2>
+      <p>Everything is in place. To get the table of a block of level <var>k</var>&nbsp;+&nbsp;1, we build the doorway graph of its template from the tables of level <var>k</var>, check the dead ends, then run Dijkstra's algorithm from each of its four middle doorways.</p>
+<pre><code class="language-python">
+def expand(rooms, tables):
+    new = {}
+    for name, (template, _) in rooms.items():
+        graph = gadget_graph(template, tables)
+        middle, others = outer_doors(len(template))
+        check_dead_ends(graph, middle, others)
+        table = []
+        for a in middle:
+            dist = dijkstra(graph, a)
+            table.append([dist.get(b) for b in middle])
+        new[name] = table
+    return new
+</code></pre>
+      <p>The full computation starts from the plans, at level 0, then climbs one level per expansion, plus one for the final deployment in mundane mode. The answer is the distance between the left and right doorways of the starting block. It also covers the other cells of the leftmost column: they are walls or dead ends, which cannot lead to the right.</p>
+<pre><code class="language-python">
+def crossing(rooms, expansions, root=ROOT):
+    tables = {name: mundane(plan) for name, (_, plan) in rooms.items()}
+    for _ in range(expansions + 1):
+        tables = expand(rooms, tables)
+    return tables[root][LEFT][RIGHT]
+</code></pre>
+      <p>Figure&nbsp;7 shows the table of each block type, level by level. The table at the bottom gives the left-to-right distance of block <code>T</code>, which is the answer when that block is the whole map.</p>
+
+      <figure class="figure" id="fig-levels">
+        <div class="stage"></div>
+        <figcaption><b>Figure 7.</b> The table of a block of the example at the chosen level, and the same table drawn: the four doorways and their links, with their lengths. At level 9, the map of the puzzle: 19,472,200 steps.</figcaption>
+      </figure>
+
+      <p>Two remarks. First, block <code>T</code> does not connect the same doorways as room <code>T</code>: at level 0 all four doorways communicate; from level 1 on, only left and right remain connected. The links of a block depend on its template, not on its plan. In the example, they then stay the same. Second, the distance is multiplied by a little more than 5 at each level, and this ratio tends to 5, the factor by which the map grows: the length of the path ends up proportional to the width of the map, about twice that width.</p>
+      <p>The tests compare this method with a breadth-first search on the map actually unfolded, with 0, 1 and 2 expansions (maps 25, 125 and 625 cells wide): 40, 222 and 1,168 steps in both cases. On the input, computing the nine levels takes about 0.3 seconds.</p>
+
+      <h2 id="chemin" data-toc="What the path looks like">What the path looks like</h2>
+      <p>The tables give the length of the path, not the path itself. It can still be rebuilt, one level at a time. In the level-9 block, Dijkstra's algorithm tells which sub-blocks the path crosses, and through which doorways. Each of these crossings is itself a shortest path in a level-8 block, which can be detailed in the same way, and so on down to the cells.</p>
+      <p>Figure&nbsp;8 lets you descend into the map of the example in this way. Clicking on a sub-block that the path crosses enters it; the buttons at the top go back up.</p>
+
+      <figure class="figure wide" id="fig-zoom">
+        <div class="stage"></div>
+        <figcaption><b>Figure 8.</b> The shortest path across the map of the example (level 9), broken down into crossings of sub-blocks. At level 0, the path is drawn cell by cell, with the distance from the entry doorway. A sub-block crossed twice opens on its first crossing, then on the second one at the next click.</figcaption>
+      </figure>
+
+      <p>At level 9, the path crosses seven sub-blocks, entering some of them through a top or bottom doorway: the shortest path does not always go straight. At every level, one can check that the length shown is the sum of the sub-block crossings and of the steps between them.</p>
+
+      <h2 id="partie-2" data-toc="Part 2">Part 2: the last star</h2>
+      <p>The twelfth day has no second puzzle. The story ends: the supplies finally reach the receiving department, and the second star is awarded once the other twenty-three have been collected. There is nothing to add to the code.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>The file <code>days/day12/solution.py</code>:</p>
+<!-- code:days/day12/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 12: Unfathomable Workshop."""
+
+import heapq
+import re
+import sys
+from collections import deque
+from pathlib import Path
+
+ROOT = "T"
+EXPANSIONS = 8
+
+# The four doorways of a room, in this order: top, right, bottom, left.
+TOP, RIGHT, BOTTOM, LEFT = range(4)
+STEPS = ((-1, 0), (0, 1), (1, 0), (0, -1))
+
+
+def parse(text):
+    """Map each room name to (template, plan), two lists of strings.
+
+    The template is the square grid of room names used in recursive mode,
+    the plan the square grid of walls and floors used in mundane mode.
+    """
+    rooms = {}
+    for name, body in re.findall(r'Room "(.)":\s*\n(.*?)(?=Room "|\Z)', text, re.S):
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        n = len(lines) // 2
+        rooms[name] = (lines[:n], lines[n:])
+    return rooms
+
+
+def door_cells(n):
+    """Coordinates of the four doorways of an n x n plan (top, right, bottom, left)."""
+    m = n // 2
+    return [(0, m), (m, n - 1), (n - 1, m), (m, 0)]
+
+
+def bfs(plan, start):
+    """Fewest steps from start to every floor cell of a plan."""
+    n = len(plan)
+    dist = {start: 0}
+    queue = deque([start])
+    while queue:
+        r, c = queue.popleft()
+        for dr, dc in STEPS:
+            nxt = (r + dr, c + dc)
+            if 0 &lt;= nxt[0] &lt; n and 0 &lt;= nxt[1] &lt; n and plan[nxt[0]][nxt[1]] == "." and nxt not in dist:
+                dist[nxt] = dist[(r, c)] + 1
+                queue.append(nxt)
+    return dist
+
+
+def mundane(plan):
+    """4 x 4 table of fewest steps between the doorways of a plan (None: no path)."""
+    n = len(plan)
+    doors = door_cells(n)
+    # Adjacent rooms only meet if every wall opens exactly in its middle.
+    openings = {(r, c) for r in range(n) for c in range(n)
+                if plan[r][c] == "." and (r in (0, n - 1) or c in (0, n - 1))}
+    if n % 2 == 0 or openings != set(doors):
+        raise ValueError("each outer wall must open in its middle, and only there")
+    table = []
+    for a in doors:
+        dist = bfs(plan, a)
+        table.append([dist.get(b) for b in doors])
+    return table
+
+
+def gadget_graph(template, tables):
+    """Weighted graph whose nodes are the doorways (row, col, door) of every
+    room of a template, each room being reduced to its table of distances."""
+    n = len(template)
+    graph = {}
+
+    def link(a, b, w):
+        graph.setdefault(a, []).append((b, w))
+        graph.setdefault(b, []).append((a, w))
+
+    for r in range(n):
+        for c in range(n):
+            table = tables[template[r][c]]
+            for i in range(4):
+                for j in range(i + 1, 4):
+                    if table[i][j] is not None:
+                        link((r, c, i), (r, c, j), table[i][j])
+            # One step through the wall shared with the neighbour.
+            if c + 1 &lt; n:
+                link((r, c, RIGHT), (r, c + 1, LEFT), 1)
+            if r + 1 &lt; n:
+                link((r, c, BOTTOM), (r + 1, c, TOP), 1)
+    return graph
+
+
+def dijkstra(graph, start):
+    dist = {start: 0}
+    heap = [(0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d &gt; dist[u]:
+            continue
+        for v, w in graph.get(u, ()):
+            if d + w &lt; dist.get(v, float("inf")):
+                dist[v] = d + w
+                heapq.heappush(heap, (d + w, v))
+    return dist
+
+
+def outer_doors(n):
+    """Every doorway on the outer walls of an n x n template, with the middle
+    ones (the doorways of the whole block) listed apart, top, right, bottom, left."""
+    m = n // 2
+    middle = [(0, m, TOP), (m, n - 1, RIGHT), (n - 1, m, BOTTOM), (m, 0, LEFT)]
+    others = []
+    for i in range(n):
+        if i != m:
+            others += [(0, i, TOP), (i, n - 1, RIGHT), (n - 1, i, BOTTOM), (i, 0, LEFT)]
+    return middle, others
+
+
+def check_dead_ends(graph, middle, others):
+    """The method relies on this: an outer doorway that is not in the middle
+    of its wall leads to no other outer doorway, so it is a dead end."""
+    outer = set(middle) | set(others)
+    for door in others:
+        seen, stack = {door}, [door]
+        while stack:
+            for v, _ in graph.get(stack.pop(), ()):
+                if v not in seen:
+                    if v in outer:
+                        raise ValueError(f"doorway {door} is not a dead end")
+                    seen.add(v)
+                    stack.append(v)
+
+
+def expand(rooms, tables):
+    """Tables of the rooms one level up: each room becomes a block made of its
+    template, whose doorways are those in the middle of its outer walls."""
+    new = {}
+    for name, (template, _) in rooms.items():
+        graph = gadget_graph(template, tables)
+        middle, others = outer_doors(len(template))
+        check_dead_ends(graph, middle, others)
+        table = []
+        for a in middle:
+            dist = dijkstra(graph, a)
+            table.append([dist.get(b) for b in middle])
+        new[name] = table
+    return new
+
+
+def crossing(rooms, expansions, root=ROOT):
+    """Fewest steps from the left wall to the right wall of the whole workshop."""
+    tables = {name: mundane(plan) for name, (_, plan) in rooms.items()}
+    # The root template, deployed in mundane mode, is one expansion of the plans;
+    # each recursive expansion adds one more level.
+    for _ in range(expansions + 1):
+        tables = expand(rooms, tables)
+    return tables[root][LEFT][RIGHT]
+
+
+def part1(rooms):
+    return crossing(rooms, EXPANSIONS)
+
+
+def main():
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else Path(__file__).parents[2] / "inputs" / "day12.txt"
+    rooms = parse(path.read_text())
+    print("Part 1:", part1(rooms))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+<!-- /code -->
+      <p>To get the answer from your own input, stored in <code>inputs/day12.txt</code>:</p>
+<pre><code>python3 days/day12/solution.py</code></pre>
+
+      <h2 id="cout">Cost of the solution</h2>
+      <p>The <strong>complexity</strong> of an algorithm describes how its running time grows with the size of the data; it is written <var>O</var>(…), keeping only the dominant term. Let <var>R</var> be the number of room types, <var>n</var> the width of a plan or template, and <var>L</var> the number of levels (the expansions plus one).</p>
+      <ul>
+        <li><strong>Level 0.</strong> Four breadth-first searches per room, each over <var>n</var><sup>2</sup> cells: <var>O</var>(<var>R</var>&nbsp;<var>n</var><sup>2</sup>).</li>
+        <li><strong>One level.</strong> For each type, the doorway graph has 4<var>n</var><sup>2</sup> nodes and a number of edges of the same order. The four runs of Dijkstra cost <var>O</var>(<var>n</var><sup>2</sup> log <var>n</var>). Checking the dead ends explores the graph from each of the 4(<var>n</var>&nbsp;−&nbsp;1) openings that are not in a middle: <var>O</var>(<var>n</var><sup>3</sup>) in the worst case. On the input, these explorations stop quickly, because the dead ends are short.</li>
+        <li><strong>Overall.</strong> <var>O</var>(<var>L</var>&nbsp;<var>R</var>&nbsp;<var>n</var><sup>3</sup>), a few million elementary operations for <var>L</var>&nbsp;=&nbsp;9, <var>R</var>&nbsp;=&nbsp;36 and <var>n</var>&nbsp;=&nbsp;19. The cost is <em>linear</em> in the number of levels, while the map grows exponentially with them.</li>
+        <li><strong>Memory.</strong> The tables of all types (16 numbers each) and a single graph at a time: <var>O</var>(<var>R</var>&nbsp;+&nbsp;<var>n</var><sup>2</sup>).</li>
+      </ul>
+      <p>The distances, on the other hand, grow fast. On the input, the answer exceeds 10<sup>15</sup> steps, about 170 times the width of the map, and the distance is multiplied by about 30.9 at each level, while the map only widens by a factor of 19. Unlike in the example, the path there becomes more and more winding the closer one looks. Python integers have no size limit; the tool below uses <code>BigInt</code> in JavaScript for the same reason.</p>
+
+      <h2 id="cas-limites">Edge cases</h2>
+      <h3>An off-centre doorway</h3>
+      <p>If a wall opened anywhere other than its middle, or opened more than once, two neighbouring rooms might not face each other, and the four-doorway summary would be wrong. <code>mundane</code> rejects such a plan, as well as a plan of even width, which has no middle.</p>
+      <h3>An opening that is not a dead end</h3>
+      <p>If a block joined an off-centre opening to another opening, <code>check_dead_ends</code> would raise an error rather than give a wrong answer. More doorways per block would then have to be kept, at the price of larger tables at each level.</p>
+      <h3>No path</h3>
+      <p>If no path crosses the map, the table holds <code>None</code> and the function returns <code>None</code>. In the example, this is the case of a map made of a single <code>9</code> block.</p>
+      <h3>No expansion</h3>
+      <p>With zero expansions, the loop runs once: the starting template is deployed directly in mundane mode. We get back the 40 steps of the statement.</p>
+
+      <h2 id="essayer">Try it with your data</h2>
+      <p>You can paste your own schematic of the workshop here, and choose the starting room and the number of expansions. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 9.</b> The shortest path from left to right after the chosen number of expansions, and the same distance at each intermediate level.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Going further</h2>
+      <ol>
+        <li><strong>Top and bottom.</strong> Adapt the code to compute the shortest path from the top row to the bottom row. Does anything need to be recomputed?</li>
+        <li><strong>Counting cells.</strong> How many floor cells does the map of the example have after eight expansions? Hint: count the floor cells of each type at level 0, then express the number of floor cells of a block from those of its sub-blocks.</li>
+        <li><strong>The full path.</strong> Write a function that returns, for a given level, the sequence of sub-block crossings of the shortest path, as in figure&nbsp;8. Use it to give the coordinates of the cell reached after one million steps, without building the map.</li>
+        <li><strong>Dropping the assumption.</strong> Suppose a block has off-centre openings that communicate. Which doorways would its summary need to keep? How many would there be at level <var>k</var>?</li>
+        <li><strong>The limiting ratio.</strong> In the example, the distance is multiplied at each level by a number that tends to 5. Why can it not be multiplied by less than 5 in the long run? What does a ratio larger than the growth factor, as for the input, tell us?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation between days"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day12.js"></script>
+</body>
+</html>

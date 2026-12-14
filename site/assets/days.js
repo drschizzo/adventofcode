@@ -105,5 +105,14 @@ window.AOC = {
         en: "Running a one-register program whose instructions are translations and reflections, some of them conditional; then finding every starting value that leads to a given result, by walking the program backwards with intervals.",
       },
     },
+    {
+      day: 12,
+      stars: 2,
+      title: { fr: "L'atelier insondable", en: "Unfathomable Workshop" },
+      summary: {
+        fr: "Traverser un atelier fait de salles emboîtées sur neuf niveaux, en résumant chaque salle, puis chaque bloc de salles, par les distances entre ses quatre portes, calculées avec l'algorithme de Dijkstra.",
+        en: "Crossing a workshop made of rooms nested nine levels deep, by summing up each room, then each block of rooms, by the distances between its four doorways, computed with Dijkstra's algorithm.",
+      },
+    },
   ],
 };
