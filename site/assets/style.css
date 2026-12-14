@@ -957,3 +957,104 @@ svg.cost rect.bar.bfs.stopped { fill: var(--ink-faint); opacity: .45; }
 svg.cost rect.bar.astar { fill: var(--accent); }
 .legend .sw.cost-bfs { background: var(--ink-faint); }
 .legend .sw.cost-astar { background: var(--accent); }
+
+/* --- Jour 11 : accumulateur ---------------------------------------------- */
+
+.acc-field { font-family: var(--font-ui); color: var(--ink-soft); }
+.acc-field input, .figure select {
+  font-family: var(--font-mono);
+  font-size: .82rem;
+  width: 9rem;
+  padding: .35rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.figure select { width: auto; font-family: var(--font-ui); }
+.trace-table { overflow-x: auto; }
+table.codes.trace { margin-top: .8rem; }
+table.codes.trace tr.now td { background: var(--hl-soft); }
+table.codes.trace tr.todo td { color: var(--ink-faint); }
+table.codes.trace tr.skipped td:nth-child(2) { color: var(--ink-faint); text-decoration: line-through; }
+details summary { cursor: pointer; color: var(--accent); font-size: .85rem; margin-top: .4rem; }
+svg.numline, svg.ops, svg.flow, svg.graph { display: block; width: 100%; height: auto; margin: .8rem auto 0; font-family: var(--font-ui); }
+svg.numline .axis, svg.ops .axis, svg.flow .axis { stroke: var(--ink-soft); stroke-width: 1.2; }
+svg.numline line.tick { stroke: var(--ink-soft); }
+svg.numline text.tick, svg.ops text.tick, svg.graph text.tick { font-size: 10px; fill: var(--ink-faint); text-anchor: middle; }
+svg.graph text.tick.end { text-anchor: end; }
+svg.numline .zone, svg.ops .zone { fill: var(--accent-soft); }
+svg.numline circle.bound, svg.ops circle.bound { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+svg.numline .lbl, svg.ops .lbl { font-size: 11px; fill: var(--accent); text-anchor: middle; font-weight: 600; }
+svg.numline .lbl.mid, svg.ops .lbl.mid { fill: var(--gold); }
+svg.numline line.mid, svg.ops line.mid { stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg.numline path.jump { fill: none; stroke: var(--hl); stroke-width: 2; }
+svg.numline .arrowhead { fill: var(--hl); }
+svg.numline circle.before { fill: var(--surface); stroke: var(--hl); stroke-width: 2; }
+svg.numline circle.after { fill: var(--hl); stroke: var(--surface); stroke-width: 1.5; }
+svg.numline text.val, svg.flow text.val { font-family: var(--font-mono); font-size: 11px; font-weight: 600; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+svg.ops text.side, svg.flow text.side { font-size: 11px; fill: var(--ink-soft); }
+svg.flow text.side { text-anchor: end; }
+svg.ops line.link { stroke: var(--ink-faint); stroke-width: 1.2; opacity: .6; }
+svg.ops line.link.moved { stroke: var(--accent); stroke-width: 1.6; opacity: .85; }
+svg.ops circle.dot { fill: var(--ink-faint); }
+svg.ops circle.dot.moved { fill: var(--accent); }
+svg.ops circle.dot.twice { fill: var(--hl); }
+.ops-code { text-align: center; margin: 0; font-size: 1rem; }
+.ops-info { margin: .6rem 0 0; }
+.figure .slider input:disabled { opacity: .4; }
+svg.flow polyline.path { fill: none; stroke-width: 1; opacity: .55; }
+svg.flow polyline.path.sel { stroke: var(--hl); stroke-width: 2.2; opacity: 1; }
+svg.flow circle.sel { fill: var(--hl); }
+svg.flow text.rng { font-family: var(--font-mono); font-size: 9px; fill: var(--ink-faint); }
+svg.flow { cursor: pointer; }
+.flow-info { margin: .6rem 0 0; }
+.flow-help { margin: .3rem 0 0; font-size: .8rem; }
+svg.graph line.grid { stroke: var(--line); }
+svg.graph text.axis-title { font-size: 11px; fill: var(--ink-soft); text-anchor: middle; }
+svg.graph line.diag { stroke: var(--ink-faint); stroke-dasharray: 4 4; }
+svg.graph polyline.curve, svg.graph line.curve { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; }
+svg.graph circle.pt { fill: var(--accent); }
+svg.graph line.item { stroke: var(--gold); stroke-width: 1; stroke-dasharray: 3 3; }
+svg.graph circle.item { fill: var(--gold); stroke: var(--surface); stroke-width: 1.5; }
+svg.graph circle.hover { fill: none; stroke: var(--hl); stroke-width: 2; }
+svg.graph rect.catch { fill: transparent; cursor: crosshair; }
+.g-info { margin: .6rem 0 0; }
+.g-hover { margin: .2rem 0 0; min-height: 1.4rem; }
+.legend .sw.nl-before { background: var(--surface); border: 2px solid var(--hl); border-radius: 50%; }
+.legend .sw.nl-after { background: var(--hl); border-radius: 50%; }
+.legend .sw.nl-zone { background: var(--accent-soft); border: 1px solid var(--line); }
+.legend .sw.nl-mid { background: none; border-left: 2px dashed var(--gold); border-radius: 0; width: .4rem; }
+.legend .sw.ops-moved { background: var(--accent); border-radius: 50%; }
+.legend .sw.ops-still { background: var(--ink-faint); border-radius: 50%; }
+.legend .sw.ops-twice { background: var(--hl); border-radius: 50%; }
+.legend .sw.flow-lo { background: var(--accent); height: 3px; vertical-align: 3px; }
+.legend .sw.flow-hi { background: var(--gold); height: 3px; vertical-align: 3px; }
+.legend .sw.flow-sel { background: var(--hl); height: 3px; vertical-align: 3px; }
+.legend .sw.g-curve { background: var(--accent); height: 3px; vertical-align: 3px; }
+.legend .sw.g-diag { background: none; border-top: 2px dashed var(--ink-faint); border-radius: 0; height: 0; vertical-align: 3px; }
+.legend .sw.g-item { background: var(--gold); border-radius: 50%; }
+svg.ops line.link.stay { stroke: var(--gold); stroke-width: 1.6; opacity: .9; }
+svg.ops circle.dot.stay { fill: var(--gold); }
+svg.ops circle.dot.faint { fill: var(--line); }
+svg.ops circle.dot.want { fill: var(--hl); }
+svg.ops g.pick { cursor: pointer; }
+svg.ops g.pick rect { fill: transparent; }
+svg.ops g.pick:hover circle { stroke: var(--hl); stroke-width: 1.5; }
+.pre-info p { margin: .3rem 0 0; }
+svg.flow.back { cursor: default; }
+svg.flow .axis.off { stroke: var(--line); }
+svg.flow rect.run { fill: var(--accent); }
+svg.flow rect.stay { fill: var(--gold); }
+svg.flow rect.old { fill: var(--ink-faint); }
+svg.graph line.target { stroke: var(--hl); stroke-width: 1; stroke-dasharray: 5 3; }
+svg.graph text.target { font-size: 10px; fill: var(--hl); text-anchor: end; font-family: var(--font-mono); }
+svg.graph polyline.cost-f { fill: none; stroke: var(--hl); stroke-width: 2; }
+svg.graph circle.cost-f { fill: var(--hl); }
+svg.graph polyline.cost-b { fill: none; stroke: var(--accent); stroke-width: 2; }
+.legend .sw.pre-want { background: var(--hl); border-radius: 50%; }
+.legend .sw.pre-stay { background: var(--gold); border-radius: 50%; }
+.legend .sw.back-old { background: var(--ink-faint); }
+.legend .sw.g-target { background: none; border-top: 2px dashed var(--hl); border-radius: 0; height: 0; vertical-align: 3px; }
+.legend .sw.cost-f { background: var(--hl); height: 3px; vertical-align: 3px; }
+.legend .sw.cost-b { background: var(--accent); height: 3px; vertical-align: 3px; }

@@ -96,5 +96,14 @@ window.AOC = {
         en: "Sending each robot to a shelter along its shortest path, choosing each one's shelter by dynamic programming; then sending the same instructions to every robot, and finding the shortest sequence in the space of their positions with A*.",
       },
     },
+    {
+      day: 11,
+      stars: 2,
+      title: { fr: "L'entrepôt tentaculaire", en: "Sprawling Warehouse" },
+      summary: {
+        fr: "Exécuter un programme à un seul registre dont les instructions sont des translations et des symétries, parfois conditionnelles ; puis trouver toutes les valeurs de départ menant à un résultat donné, en remontant le programme avec des intervalles.",
+        en: "Running a one-register program whose instructions are translations and reflections, some of them conditional; then finding every starting value that leads to a given result, by walking the program backwards with intervals.",
+      },
+    },
   ],
 };

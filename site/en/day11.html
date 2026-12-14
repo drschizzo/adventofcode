@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Day 11 · Sprawling Warehouse — Advent of Code 2026</title>
+  <meta name="description" content="Running a one-register program whose instructions are translations and reflections, possibly conditional, then walking it backwards with intervals to find every preimage of a value. A step-by-step explanation of the day 11 solution.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="11">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Day 11 · December 11, 2026</p>
+    <h1>Sprawling Warehouse</h1>
+    <p class="lead">To find an item in a huge warehouse, we have to run an old program by hand. The machine it was written for has a single memory cell, and its two instructions either add a number to that cell or replace it with its difference from a number. Running the program takes nothing more than a loop. We will still take the time to look at what each instruction does to <em>every</em> possible value at once: a translation, a reflection, or, once a condition is involved, a fold of the number line onto itself. This view becomes essential in the second part, where we must find every starting value, and there are a huge number of them, that the program sends to a given value: we walk the program backwards from the end, handling intervals rather than values.</p>
+    <ul class="tags"><li>simulation</li><li>regular expressions</li><li>translations and reflections</li><li>piecewise linear functions</li><li>preimages</li><li>intervals</li><li>big integers</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">The puzzle in brief</h2>
+      <p>A computer has a single <strong>register</strong>, that is, a single memory cell in which it computes: the <strong>accumulator</strong>, written <code>acc</code>. The program (the puzzle input) is a list of instructions of only two kinds:</p>
+      <ul>
+        <li><code>acc = acc + X</code> adds <var>X</var> to the accumulator;</li>
+        <li><code>acc = X - acc</code> replaces the accumulator with <var>X</var> minus its value.</li>
+      </ul>
+      <p>Any instruction may be followed by a condition, <code>if acc &lt; Y</code> or <code>if acc &gt; Y</code>: the instruction is then run only if the condition holds when it is reached. The numbers <var>X</var> and <var>Y</var> may be negative.</p>
+      <p>We put an item number in the accumulator, here <strong>2026</strong>, and run each instruction once, from top to bottom. The final value of the accumulator is the number of the location where the item is stored. That value is the answer.</p>
+
+      <h2 id="exemple">Understanding the example</h2>
+      <p>The example in the statement has twelve instructions. Figure&nbsp;1 runs them one at a time, starting from 2026. For each line already reached, the table says whether its condition held and gives the accumulator after it. Below, a number line shows where the accumulator stands; when the line has a condition, the part of the line where the condition holds is shaded green.</p>
+
+      <figure class="figure wide" id="fig-trace">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> The example, run line by line. The red arrow joins the accumulator before and after the current line. The hollow circle marks the bound <var>Y</var> of a condition: comparisons are strict, so the bound itself is not included. The starting value can be changed.</figcaption>
+      </figure>
+
+      <p>Of the twelve lines, six are run and six are skipped because their condition is false. The first one, for instance, only applies below 460, so it leaves 2026 alone. The second, which has no condition, gives 1538&nbsp;−&nbsp;2026&nbsp;=&nbsp;−488. At the end the accumulator holds 3545, the value given in the statement.</p>
+      <p>The figure also shows how the two instructions differ. <code>acc + X</code> moves the accumulator by <var>X</var>, to the right when <var>X</var> is positive. <code>X - acc</code>, on the other hand, sends it to the other side of the point <var>X</var>/2, at the same distance: that point is the dashed gold line. We will come back to this observation, which helps to understand the program as a whole.</p>
+
+      <h2 id="lire" data-toc="Reading the program">Reading the program</h2>
+      <p>Before running anything, each line of text has to become a piece of data that is easy to work with. Every line has one of the following four forms, where the numbers may carry a minus sign:</p>
+<pre><code>acc = acc + X
+acc = X - acc
+acc = acc + X if acc &lt; Y      (or &gt; Y)
+acc = X - acc if acc &lt; Y      (or &gt; Y)</code></pre>
+      <p>A <strong>regular expression</strong> describes exactly this set of lines. It is a pattern written in a small language: <code>-?\d+</code> stands for an integer with an optional minus sign; <code>(?:A|B)</code> means “A or B”; <code>(...)?</code> makes a part optional; <code>(?P&lt;name&gt;...)</code> gives a name to the matched part, so that it can be retrieved afterwards.</p>
+<pre><code class="language-python">
+LINE = re.compile(
+    r"acc = (?:acc \+ (?P&lt;add&gt;-?\d+)|(?P&lt;sub&gt;-?\d+) - acc)"
+    r"(?: if acc (?P&lt;op&gt;[&lt;&gt;]) (?P&lt;bound&gt;-?\d+))?"
+)
+</code></pre>
+      <p>The <code>fullmatch</code> method requires the whole line to match the pattern. A line that follows none of the four forms therefore raises an error instead of being misread. Each instruction becomes a tuple of four elements:</p>
+<pre><code class="language-python">
+kind = "add" if m["add"] is not None else "sub"
+x = int(m["add"] if kind == "add" else m["sub"])
+bound = int(m["bound"]) if m["bound"] is not None else None
+program.append((kind, x, m["op"], bound))
+</code></pre>
+      <p>The first line of the example becomes <code>("add", 48, "&lt;", 460)</code> and the second <code>("sub", 1538, None, None)</code>. The value <code>None</code> means that there is no condition.</p>
+
+      <h2 id="executer" data-toc="Running the program">Running the program</h2>
+      <p>A small function decides whether an instruction should be run. Without a condition the answer is always yes. Otherwise the accumulator is compared with the bound, using a strict inequality as the statement requires: with <code>if acc &lt; 100</code>, the value 100 itself does not trigger the instruction.</p>
+<pre><code class="language-python">
+def applies(acc, op, bound):
+    if op is None:
+        return True
+    return acc &lt; bound if op == "&lt;" else acc &gt; bound
+</code></pre>
+      <p>Running the program then means going through the instructions in order, once each. The program has no jumps and no loops: how long it runs is fixed in advance by its number of lines.</p>
+<pre><code class="language-python">
+def execute(program, acc):
+    for kind, x, op, bound in program:
+        if applies(acc, op, bound):
+            acc = acc + x if kind == "add" else x - acc
+    return acc
+</code></pre>
+      <p>Part&nbsp;1 comes down to <code>execute(program, 2026)</code>, which gives 3545 on the example as expected.</p>
+      <p>The input used to write this page has 177 instructions; 94 of them have a condition and 66 have the form <code>X - acc</code>. Starting from 2026, 130 of them are run. The numbers in the input are much larger than in the example: the absolute value of the accumulator reaches about 1.5&nbsp;×&nbsp;10<sup>13</sup>. Python integers have no maximum size, so the computation stays exact. That would not necessarily be true in a language with 32-bit integers, limited to about 2.1&nbsp;×&nbsp;10<sup>9</sup>.</p>
+
+      <h2 id="geometrie" data-toc="One instruction, every value">What an instruction does to every value</h2>
+      <p>The program is run on a single value. But every instruction makes sense for any value of the accumulator: it is a <strong>function</strong>, which maps each integer to another integer. Looking at what it does to all values at once helps to see the shape of the whole program.</p>
+      <ul>
+        <li><code>acc = acc + X</code> shifts every value by <var>X</var>. It is a <strong>translation</strong>: values keep their order and the gaps between them.</li>
+        <li><code>acc = X - acc</code> maps <var>a</var> to <var>X</var>&nbsp;−&nbsp;<var>a</var>. The midpoint of these two numbers is (<var>a</var>&nbsp;+&nbsp;<var>X</var>&nbsp;−&nbsp;<var>a</var>)/2&nbsp;=&nbsp;<var>X</var>/2, whatever <var>a</var> is: it is a <strong>reflection</strong> about the point <var>X</var>/2. Gaps are kept, but the order is reversed.</li>
+      </ul>
+      <p>In both cases, two different values remain different. We can always go back: a translation by <var>X</var> is undone by a translation by −<var>X</var>, and a reflection undoes itself, since <var>X</var>&nbsp;−&nbsp;(<var>X</var>&nbsp;−&nbsp;<var>a</var>)&nbsp;=&nbsp;<var>a</var>.</p>
+      <p>A condition changes this. It cuts the line in two at the point <var>Y</var>: on one side values are moved, on the other they stay where they are. The moved values may then land on values that did not move. Figure&nbsp;2 shows the effect of one instruction on the integers from 0 to 20: each segment joins a value before the instruction (top) to its value after it (bottom).</p>
+
+      <figure class="figure" id="fig-ops">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> One instruction applied to the integers from 0 to 20. Green segments join moved values to their new position; grey vertical ones belong to values the condition leaves in place. A resulting value reached from two starting values is shown in red.</figcaption>
+      </figure>
+
+      <p>The <em>fold</em> example is <code>acc = 24 - acc if acc &gt; 12</code>. The values from 13 to 20 are sent to the other side of 12, onto the values from 11 down to 4, which do not move. It is as if the line were folded at 12, with its right half laid onto its left half. Eight resulting values then receive two starting values each, and only 13 distinct values remain instead of 21. A conditional translation produces the same kind of overlap: with <code>acc = acc + 5 if acc &lt; 8</code>, the values from 3 to 7 land on 8 to 12, which are already taken.</p>
+      <p>A conditional instruction can therefore lose information: knowing the value after the instruction, we can no longer always tell what it was before. It does not always lose information, though: if <var>X</var>/2 is far enough from <var>Y</var>, or if the translation moves values away from the bound, no value joins another one. The buttons and sliders let you look for such cases.</p>
+
+      <h2 id="fonction" data-toc="The program as a function">The program as a function</h2>
+      <h3>Following a bundle of values</h3>
+      <p>Let us now chain the twelve instructions of the example, no longer on one value but on a whole range of starting values. In figure&nbsp;3, each horizontal line stands for the accumulator after one line of the program, and each starting value draws a path from top to bottom.</p>
+      <p>Values travel far from where they started: from 400 to 520 at the start, they end between 2,026 and 2,039. To keep the figure readable, each line is therefore centred on its own values; the smallest one is given on the right, together with the number of distinct values. The scale, however, is the same on every line. A translation therefore leaves the bundle looking the same, a reflection turns it over (the colours swap sides), and a fold makes it narrower.</p>
+
+      <figure class="figure wide" id="fig-flow">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> The example applied to a range of starting values. The colour of a path depends on its starting value, from green for the smallest to gold for the largest. “L3” stands for the state after line 3. The red path belongs to the value followed, whose successive values are written along it.</figcaption>
+      </figure>
+
+      <p>From 400 to 520, the 121 starting values end up at only 14 different locations. The first line, <code>acc + 48 if acc &lt; 460</code>, already makes the values from 412 to 459 overlap those from 460 to 507; lines 3, 5, 7, 9 and 11 fold the bundle further. Forty item numbers, between 412 and 507, thus all end at location 2026. Around 2026, on the other hand, the bundle goes through the program without being folded: it is only moved and turned over, and each starting value keeps a location of its own. This does not mean that location 3545 is reached only once: the value −1107, far away from 2026, ends there too, by another path (third button).</p>
+
+      <h3>Plotting the function</h3>
+      <p>We can also plot the function itself: for each starting value <var>x</var>, we place the point whose height is the accumulator after the first <var>k</var> lines. For <var>k</var>&nbsp;=&nbsp;0 this is the line <var>y</var>&nbsp;=&nbsp;<var>x</var>. Figure&nbsp;4 lets you change <var>k</var>.</p>
+
+      <figure class="figure wide" id="fig-graph">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> The accumulator after the first <var>k</var> lines of the example, as a function of the starting value. The gold point is the starting value 2026, when it lies in the range shown. The vertical scale adapts to the values reached after <var>k</var> lines; on the range from 380 to 540, it narrows sharply as the folds bring the values together.</figcaption>
+      </figure>
+
+      <p>The plot is made of segments of slope +1 or −1. What we saw earlier explains why: a translation keeps the slope, a reflection changes its sign, and a condition cuts a segment into at most two pieces, one moved and the other not. Composing two instructions without a condition gives, in fact, another instruction of one of the two forms: <code>acc = 1538 - acc</code> followed by <code>acc = acc + 513</code> is the same as <code>acc = 2051 - acc</code>. On a range that no condition cuts, the whole program thus reduces to a single translation or a single reflection.</p>
+      <p>Each condition can at most double the number of pieces. With the eight conditions of the example there could be up to 2<sup>8</sup>&nbsp;=&nbsp;256 of them; there are 48 between −1,500 and 7,000, all of them between 412 and 507, the area that the example seems to have been built to fold. None of this structure is needed for part&nbsp;1: only one value matters, and the loop is enough. It will, however, be at the heart of part&nbsp;2.</p>
+
+      <h2 id="partie-2" data-toc="Part 2">Part 2: running the program backwards</h2>
+      <p>The software manual reveals a misunderstanding: the program does not take an item number and return a location, but the reverse. It takes a location ID and returns the number of the item stored there. Location IDs are arbitrary integers, possibly negative. We must find <em>every</em> location that the program turns into 2026, and count them.</p>
+      <p>In the example there are 40 of them, from 412 to 507. We have met them already: they are the forty starting values that the folds of figure&nbsp;3 all send to 2026, and the points of figure&nbsp;4 where the curve touches the line <var>y</var>&nbsp;=&nbsp;2026. The question now is how to find them without trying every integer.</p>
+
+      <h3>Trying everything is out of reach</h3>
+      <p>Locations are unbounded. Even restricting ourselves to values of the size found in the input, about 10<sup>14</sup> on either side of zero, we would have to run the program two hundred trillion times. We need to use the shape of the instructions.</p>
+
+      <h3>A first idea: cutting the program into pieces</h3>
+      <p>We saw that the program is a function made of pieces of slope +1 or −1. These pieces can be computed directly: start from the interval of all integers, with the function <var>x</var>&nbsp;↦&nbsp;<var>x</var>; each instruction then transforms the function of each piece (a translation changes the offset, a reflection also flips the sign of the slope), and a condition cuts in two every piece whose values cross the bound. At the end, each piece contains at most one solution, since a function of slope ±1 never takes the same value twice: solving one equation per piece is enough.</p>
+      <p>The method is correct, but the number of pieces explodes. On the input it exceeds three million after 81 lines, and it keeps growing; the computation was stopped there. The flaw is that we compute the fate of <em>every</em> value, while only those ending at 2026 matter.</p>
+
+      <h3>Working back from 2026</h3>
+      <p>So let us start from the end. After the last line, a single value is wanted: 2026. Let us go up one line. Which values, just before that line, lead to a wanted value? Let <var>V</var> be the set of values wanted after the line, <var>f</var> the instruction and <var>C</var> its condition. A value <var>a</var> qualifies in two cases:</p>
+      <ul>
+        <li>the condition holds for <var>a</var>, the instruction runs, and its result <var>f</var>(<var>a</var>) is in <var>V</var>;</li>
+        <li>the condition fails for <var>a</var>, the instruction is skipped, and <var>a</var> itself is in <var>V</var>.</li>
+      </ul>
+      <p>The values obtained this way are called the <strong>preimages</strong> of <var>V</var>. The first case asks for the values <var>a</var> such that <var>f</var>(<var>a</var>) is in <var>V</var>. Since <var>f</var> is a translation or a reflection, it can be undone: these are the values of <var>V</var> shifted by −<var>X</var>, or sent to the other side of <var>X</var>/2. We then keep only those where the condition holds. The second case keeps the values of <var>V</var> where the condition fails. Figure&nbsp;5 shows both parts for one instruction; you can choose the wanted values yourself.</p>
+
+      <figure class="figure" id="fig-pre">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> The preimages of a set of values under one instruction. At the bottom, the values wanted after the instruction, in red. At the top, the values that lead to them: in green, those on which the instruction runs; in gold, those it leaves in place because the condition fails.</figcaption>
+      </figure>
+
+      <p>With the fold <code>acc = 24 - acc if acc &gt; 12</code> and the wanted values 4 to 8, there are two groups of preimages: 4 to 8 themselves, which the condition leaves in place, and 16 to 20, which the fold sends onto 8 down to 4. Each wanted value has two preimages here. This is the reverse of the loss of information seen earlier: going backwards, a fold splits apart what it had laid on top of each other.</p>
+
+      <h3>Intervals rather than values</h3>
+      <p>The sets of wanted values quickly become huge; they cannot be stored value by value. But a translation maps an interval of integers [<var>lo</var>,&nbsp;<var>hi</var>] to an interval, [<var>lo</var>&nbsp;−&nbsp;<var>X</var>,&nbsp;<var>hi</var>&nbsp;−&nbsp;<var>X</var>], and so does a reflection, swapping the bounds: [<var>X</var>&nbsp;−&nbsp;<var>hi</var>,&nbsp;<var>X</var>&nbsp;−&nbsp;<var>lo</var>]. A condition cuts an interval into at most two. We therefore represent a set as a sorted list of disjoint intervals.</p>
+      <p>The function <code>split</code> cuts each interval at the bound of a condition and returns two lists: the parts where the condition holds and those where it fails. With <code>acc &lt; Y</code> the condition holds up to <var>Y</var>&nbsp;−&nbsp;1; with <code>acc &gt; Y</code>, from <var>Y</var>&nbsp;+&nbsp;1 on.</p>
+<pre><code class="language-python">
+def split(intervals, op, bound):
+    holds, fails = [], []
+    for lo, hi in intervals:
+        if op == "&lt;":
+            cut = bound - 1  # holds on [lo, cut], fails on [cut + 1, hi]
+        else:
+            cut = bound      # fails on [lo, cut], holds on [cut + 1, hi]
+        low, high = (lo, min(hi, cut)), (max(lo, cut + 1), hi)
+        for part, side in ((low, holds if op == "&lt;" else fails), (high, fails if op == "&lt;" else holds)):
+            if part[0] &lt;= part[1]:
+                side.append(part)
+    return holds, fails
+</code></pre>
+      <p>After each line, <code>merge</code> sorts the intervals and joins those that overlap or touch, such as [1,&nbsp;3] and [4,&nbsp;6], which make [1,&nbsp;6]. Without this step the list would fill up with useless pieces. The backward walk itself follows the two cases stated above exactly:</p>
+<pre><code class="language-python">
+def preimage(program, target):
+    wanted = [(target, target)]
+    for kind, x, op, bound in reversed(program):
+        if kind == "add":
+            moved = [(lo - x, hi - x) for lo, hi in wanted]
+        else:
+            moved = [(x - hi, x - lo) for lo, hi in wanted]
+        if op is None:
+            wanted = merge(moved)
+        else:
+            runs, _ = split(moved, op, bound)
+            _, stays = split(wanted, op, bound)
+            wanted = merge(runs + stays)
+    return wanted
+</code></pre>
+      <p><code>moved</code> holds the values whose result would be wanted if the instruction ran; only the part where the condition holds is kept (<code>runs</code>). <code>stays</code> is the part of <code>wanted</code> where the condition fails. Part&nbsp;2 finally adds up the sizes of the intervals: <code>hi - lo + 1</code> for each.</p>
+      <p>Figure&nbsp;6 walks the example backwards this way, line by line, starting from 2026. As in figure&nbsp;3, each horizontal line is centred on its own values, on a common scale.</p>
+
+      <figure class="figure wide" id="fig-back">
+        <div class="stage"></div>
+        <figcaption><b>Figure 6.</b> The example walked backwards. Each horizontal line shows the values wanted before the program line given on the left; on the right, the smallest of them, the number of intervals and the number of values. On the last line handled, green and gold tell the two cases apart.</figcaption>
+      </figure>
+
+      <p>Line 12 only moves the wanted value, from 2026 to 2385. Line 11, a conditional reflection, adds a second preimage, 2384; since it touches the first one, the two form a single interval. Lines 9, 7, 5, 3 and 1 then multiply the intervals, while the other lines leave their number unchanged. At the end of the walk there are 19 intervals, from 412 to 507, holding the 40 values of the statement.</p>
+
+      <h3>A result that is always finite</h3>
+      <p>The statement asks for a number; it had better be finite. It always is. At the start, the wanted set is a single finite interval. At each line, <code>runs</code> has at most as many intervals as <code>wanted</code>, and so does <code>stays</code>: the number of intervals at most doubles, and each one stays finite, since undoing a translation or a reflection keeps its length and a cut only shortens it. After <var>n</var> lines, <var>c</var> of them conditional, there are at most 2<sup><var>c</var></sup> finite intervals.</p>
+
+      <h3>On the input</h3>
+      <p>That bound, 2<sup>94</sup> for the input, is very far from being reached. Figure&nbsp;7 compares, line by line, the number of pieces going forwards and the number of intervals going backwards (to be read from right to left, since the backward walk starts at the end).</p>
+
+      <figure class="figure wide" id="fig-cost2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 7.</b> On the input used to write this page: in red, the number of pieces after each line going forwards, stopped after 81 lines; in green, the number of intervals wanted before each line going back from 2026. Logarithmic scale: each grid line is ten times the previous one.</figcaption>
+      </figure>
+
+      <p>The backward walk has a striking shape. Over the last 110 lines, the wanted set remains a single interval, but its size doubles at almost every condition: 1 value, then 2, 4, 8, … up to about 1.8 billion before line 68. These conditions are exact folds: the folded half lands right next to the other half, with neither overlap nor gap. Higher up, the folds no longer fall so neatly, and the interval breaks up. Before the first line there are 85,864 intervals, holding 133,742,684,096,692 values in all. The computation takes less than a tenth of a second.</p>
+
+      <h3>Generalising rather than duplicating</h3>
+      <p>Part&nbsp;2 reuses <code>parse</code> and the same representation of instructions. It does not reuse <code>execute</code>, but it relies on the same reading of the statement: the tests compare <code>preimage</code> with an exhaustive search built on <code>execute</code>, on 300 small random programs, and on the example. Part&nbsp;1 could also have gone through intervals: an interval reduced to one value goes through the program without ever being cut. The direct loop is simpler to read, though, so we kept it.</p>
+
+      <h2 id="code">The complete code</h2>
+      <p>Here is the whole solution, as it stands in the repository, with both parts.</p>
+      <div class="code-file">days/day11/solution.py</div>
+<!-- code:days/day11/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 11: Sprawling Warehouse."""
+
+import re
+import sys
+from pathlib import Path
+
+ITEM = 2026
+
+LINE = re.compile(
+    r"acc = (?:acc \+ (?P&lt;add&gt;-?\d+)|(?P&lt;sub&gt;-?\d+) - acc)"
+    r"(?: if acc (?P&lt;op&gt;[&lt;&gt;]) (?P&lt;bound&gt;-?\d+))?"
+)
+
+
+def parse(text):
+    """One tuple (kind, x, op, bound) per line.
+
+    kind is "add" for `acc = acc + X` and "sub" for `acc = X - acc`;
+    op and bound are None when the instruction has no condition.
+    """
+    program = []
+    for line in text.strip().splitlines():
+        m = LINE.fullmatch(line.strip())
+        if not m:
+            raise ValueError(f"cannot read: {line!r}")
+        kind = "add" if m["add"] is not None else "sub"
+        x = int(m["add"] if kind == "add" else m["sub"])
+        bound = int(m["bound"]) if m["bound"] is not None else None
+        program.append((kind, x, m["op"], bound))
+    return program
+
+
+def applies(acc, op, bound):
+    """Whether the condition `if acc &lt;op&gt; bound` holds (always, without one)."""
+    if op is None:
+        return True
+    return acc &lt; bound if op == "&lt;" else acc &gt; bound
+
+
+def execute(program, acc):
+    """Run the program from top to bottom and return the final accumulator."""
+    for kind, x, op, bound in program:
+        if applies(acc, op, bound):
+            acc = acc + x if kind == "add" else x - acc
+    return acc
+
+
+def part1(program):
+    return execute(program, ITEM)
+
+
+def merge(intervals):
+    """Sort integer intervals (lo, hi) and join those that overlap or touch."""
+    merged = []
+    for lo, hi in sorted(intervals):
+        if merged and lo &lt;= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return merged
+
+
+def split(intervals, op, bound):
+    """The parts of the intervals where `acc &lt;op&gt; bound` holds, and the rest."""
+    holds, fails = [], []
+    for lo, hi in intervals:
+        if op == "&lt;":
+            cut = bound - 1  # holds on [lo, cut], fails on [cut + 1, hi]
+        else:
+            cut = bound      # fails on [lo, cut], holds on [cut + 1, hi]
+        low, high = (lo, min(hi, cut)), (max(lo, cut + 1), hi)
+        for part, side in ((low, holds if op == "&lt;" else fails), (high, fails if op == "&lt;" else holds)):
+            if part[0] &lt;= part[1]:
+                side.append(part)
+    return holds, fails
+
+
+def preimage(program, target):
+    """Every starting value that the program turns into `target`, as sorted,
+    disjoint intervals of integers.
+
+    The program is walked backwards. `wanted` holds the values that, at this
+    point of the program, lead to `target`. A value a before an instruction
+    leads there if the instruction runs on a and its result is wanted, or if
+    it does not run and a itself is wanted. Each instruction is a translation
+    or a reflection, so the values whose result is wanted form intervals too.
+    """
+    wanted = [(target, target)]
+    for kind, x, op, bound in reversed(program):
+        if kind == "add":
+            moved = [(lo - x, hi - x) for lo, hi in wanted]
+        else:
+            moved = [(x - hi, x - lo) for lo, hi in wanted]
+        if op is None:
+            wanted = merge(moved)
+        else:
+            runs, _ = split(moved, op, bound)
+            _, stays = split(wanted, op, bound)
+            wanted = merge(runs + stays)
+    return wanted
+
+
+def part2(program):
+    return sum(hi - lo + 1 for lo, hi in preimage(program, ITEM))
+
+
+def main():
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else Path(__file__).parents[2] / "inputs" / "day11.txt"
+    program = parse(path.read_text())
+    print("Part 1:", part1(program))
+    print("Part 2:", part2(program))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+<!-- /code -->
+      <p>To get both answers from your own input, stored in <code>inputs/day11.txt</code>:</p>
+<pre><code>python3 days/day11/solution.py</code></pre>
+
+      <h2 id="cout">Cost of the solution</h2>
+      <p>The <strong>complexity</strong> of an algorithm describes how its running time grows with the size of the input; it is written <var>O</var>(…), keeping only the dominant term. Let <var>n</var> be the number of instructions.</p>
+      <ul>
+        <li><strong>Reading.</strong> The regular expression examines each line once, in time proportional to its length: <var>O</var>(<var>n</var>) for lines of bounded length.</li>
+        <li><strong>Running.</strong> Each instruction is considered once and costs one comparison and one addition or subtraction: <var>O</var>(<var>n</var>). The integers of the input fit in about fifty bits, so operations on them are practically instantaneous.</li>
+        <li><strong>Memory.</strong> The list of instructions takes <var>O</var>(<var>n</var>). It could be avoided by running each line as soon as it is read, but separating reading from running makes the code clearer and lets us run the program again on other values.</li>
+        <li><strong>Part 2.</strong> If <var>k</var> is the largest number of intervals met, each line costs <var>O</var>(<var>k</var> log <var>k</var>) because of the sort in <code>merge</code>: <var>O</var>(<var>n</var>&nbsp;<var>k</var> log <var>k</var>) in all, and <var>O</var>(<var>k</var>) memory. In the worst case <var>k</var> can reach 2<sup><var>c</var></sup> for <var>c</var> conditions; on the input it never exceeds 85,864. The sort could be avoided, since the lists <code>runs</code> and <code>stays</code> are already sorted, or sorted backwards, and a linear merge would do.</li>
+      </ul>
+      <p>On the input used here, part&nbsp;1 is immediate and part&nbsp;2 takes less than a tenth of a second.</p>
+
+      <h2 id="cas-limites">Edge cases</h2>
+      <h3>Strict comparisons</h3>
+      <p><code>if acc &gt; 5</code> is not triggered by 5. The statement shows this with <code>acc = acc + 10 if acc &lt; 100</code>, which leaves 100 unchanged. A test checks both directions of comparison at the bound.</p>
+      <h3>Negative numbers</h3>
+      <p>The minus sign may appear in <var>X</var> (<code>acc = acc + -8</code>, <code>acc = -52499068695024 - acc</code>) as well as in <var>Y</var>. The pattern <code>-?\d+</code> accepts it everywhere. A line written <code>acc = acc - 8</code>, however, is not part of the language described by the statement, and it is rejected.</p>
+      <h3>Unexpected lines</h3>
+      <p>A line that matches none of the four forms raises a <code>ValueError</code> quoting it, instead of being ignored. Blank lines at the end of the file and spaces at either end of a line are tolerated.</p>
+      <h3>A preimage on the bound</h3>
+      <p>Values equal to the bound of a condition are on the side where it fails. <code>split</code> therefore cuts at <var>Y</var>&nbsp;−&nbsp;1 for <code>&lt;</code> and at <var>Y</var> for <code>&gt;</code>. An off-by-one error here would gain or lose one value per cut, and the example is not always enough to reveal it; this is why the tests compare against an exhaustive search.</p>
+      <h3>No location at all</h3>
+      <p>If no value leads to the target, <code>preimage</code> returns an empty list and part&nbsp;2 is 0.</p>
+      <h3>Very large numbers</h3>
+      <p>Python computes exactly whatever the size of the integers. The tool below, written in JavaScript, uses the <code>BigInt</code> type: JavaScript's ordinary number type only represents integers exactly up to 2<sup>53</sup>, about 9&nbsp;×&nbsp;10<sup>15</sup>. The values of the input stay below that, but such a thin margin was no guarantee.</p>
+
+      <h2 id="essayer">Try it with your data</h2>
+      <p>You can paste your own program here and choose the item number. The tool uses it in two ways: as the starting value for part&nbsp;1, and as the target value for part&nbsp;2. The computation runs in your browser, with the same algorithm translated into JavaScript; no data is sent anywhere.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 8.</b> The program entered, run on the chosen number (part&nbsp;1), and the number of starting values that give this number (part&nbsp;2). The full trace gives the accumulator after each line.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Going further</h2>
+      <ol>
+        <li><strong>Simplifying the program.</strong> Write a function that merges two consecutive unconditional instructions into a single one, of the form <code>acc = acc + X</code> or <code>acc = X - acc</code>. How many lines are left in your input once every possible merge has been made?</li>
+        <li><strong>Going backwards.</strong> Without conditions, each instruction can be undone. Write the function that recovers the starting value from the location for a program without conditions. What happens to it once a condition appears? Why is the answer no longer unique?</li>
+        <li><strong>Going forwards.</strong> Program the method of pieces described at the start of part&nbsp;2. Recover the 48 pieces of figure&nbsp;4 and the 40 solutions of the example. How far does it get on your input?</li>
+        <li><strong>A linear merge.</strong> Replace the sort in <code>merge</code> with a merge of two already sorted lists. Careful: after a reflection, <code>moved</code> is sorted in reverse order.</li>
+        <li><strong>Every target at once.</strong> Which item has the largest number of locations in the example? Hint: each forward piece reaches each value at most once.</li>
+        <li><strong>A fixed point.</strong> Is there a starting value that comes out of the example program unchanged? On a piece of slope +1 the program is a translation: when can it have a fixed point? And on a piece of slope −1?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation between days"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day11.js"></script>
+</body>
+</html>

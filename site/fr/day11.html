@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jour 11 · L'entrepôt tentaculaire — Advent of Code 2026</title>
+  <meta name="description" content="Exécuter un programme à un seul registre dont les instructions sont des translations et des symétries, éventuellement conditionnelles, puis le remonter avec des intervalles pour trouver tous les antécédents d'une valeur. Explication pas à pas de la solution du jour 11.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body data-day="11">
+  <header id="site-header"></header>
+
+  <section class="hero">
+    <p class="eyebrow">Jour 11 · 11 décembre 2026</p>
+    <h1>L'entrepôt tentaculaire</h1>
+    <p class="original">Titre original : « Sprawling Warehouse »</p>
+    <p class="lead">Pour retrouver un objet dans un immense entrepôt, il faut exécuter à la main un vieux programme. La machine qui le fait tourner n'a qu'une seule case mémoire, et ses deux instructions ajoutent un nombre à cette case ou la remplacent par sa différence avec un nombre. Exécuter le programme ne demande qu'une boucle. On prendra pourtant le temps de regarder ce que fait chaque instruction à <em>toutes</em> les valeurs possibles à la fois : une translation, une symétrie, ou, lorsqu'une condition s'en mêle, un pliage de la droite des nombres sur elle-même. Cette lecture devient indispensable dans la seconde partie, où il faut trouver toutes les valeurs de départ, en nombre gigantesque, que le programme envoie sur une valeur donnée : on remonte le programme depuis la fin en manipulant des intervalles plutôt que des valeurs.</p>
+    <ul class="tags"><li>simulation</li><li>expressions régulières</li><li>translations et symétries</li><li>fonctions affines par morceaux</li><li>antécédents</li><li>intervalles</li><li>entiers de grande taille</li></ul>
+  </section>
+
+  <div class="layout">
+    <aside class="toc"></aside>
+
+    <article class="prose">
+
+      <h2 id="enonce">L'énoncé en bref</h2>
+      <p>Un ordinateur possède un seul <strong>registre</strong>, c'est-à-dire une seule case mémoire dans laquelle il calcule : l'<strong>accumulateur</strong>, noté <code>acc</code>. Le programme (l'entrée du puzzle) est une liste d'instructions, de deux sortes seulement :</p>
+      <ul>
+        <li><code>acc = acc + X</code> ajoute <var>X</var> à l'accumulateur ;</li>
+        <li><code>acc = X - acc</code> remplace l'accumulateur par <var>X</var> moins sa valeur.</li>
+      </ul>
+      <p>Chaque instruction peut être suivie d'une condition, <code>if acc &lt; Y</code> ou <code>if acc &gt; Y</code> : l'instruction n'est alors exécutée que si la condition est vraie au moment où on l'atteint. Les nombres <var>X</var> et <var>Y</var> peuvent être négatifs.</p>
+      <p>On place dans l'accumulateur le numéro d'un objet, ici <strong>2026</strong>, puis on exécute les instructions une fois chacune, de haut en bas. La valeur finale de l'accumulateur est le numéro de l'emplacement de l'objet dans l'entrepôt. C'est cette valeur qu'il faut donner.</p>
+
+      <h2 id="exemple">Comprendre sur l'exemple</h2>
+      <p>L'exemple de l'énoncé compte douze instructions. La figure&nbsp;1 les exécute une à une à partir de 2026. Le tableau indique, pour chaque ligne déjà atteinte, si sa condition était vraie et la valeur de l'accumulateur après elle. En dessous, une droite graduée montre où se trouve l'accumulateur ; quand la ligne a une condition, la partie de la droite où cette condition est vraie est teintée en vert.</p>
+
+      <figure class="figure wide" id="fig-trace">
+        <div class="stage"></div>
+        <figcaption><b>Figure 1.</b> L'exemple exécuté ligne par ligne. La flèche rouge relie la valeur de l'accumulateur avant et après la ligne courante. Le cercle vide marque la borne <var>Y</var> d'une condition : les comparaisons sont strictes, la borne elle-même n'en fait pas partie. On peut changer la valeur de départ.</figcaption>
+      </figure>
+
+      <p>Sur les douze lignes, six sont exécutées et six sont ignorées parce que leur condition est fausse. La première, par exemple, ne s'applique qu'en dessous de 460 : elle laisse 2026 inchangé. La deuxième, sans condition, donne 1538&nbsp;−&nbsp;2026&nbsp;=&nbsp;−488. À la fin, l'accumulateur vaut 3545, la valeur annoncée par l'énoncé.</p>
+      <p>La figure fait aussi apparaître la différence entre les deux instructions. <code>acc + X</code> déplace l'accumulateur de <var>X</var>, vers la droite si <var>X</var> est positif. <code>X - acc</code>, en revanche, l'envoie de l'autre côté du point <var>X</var>/2, à la même distance : c'est la position marquée par le trait pointillé doré. Nous reviendrons sur cette observation, qui permet de comprendre le programme dans son ensemble.</p>
+
+      <h2 id="lire" data-toc="Lire le programme">Lire le programme</h2>
+      <p>Avant d'exécuter quoi que ce soit, il faut transformer chaque ligne de texte en une donnée facile à manipuler. Toutes les lignes ont l'une des quatre formes suivantes, où les nombres peuvent porter un signe moins :</p>
+<pre><code>acc = acc + X
+acc = X - acc
+acc = acc + X if acc &lt; Y      (ou &gt; Y)
+acc = X - acc if acc &lt; Y      (ou &gt; Y)</code></pre>
+      <p>Une <strong>expression régulière</strong> décrit exactement cet ensemble de lignes. C'est un motif écrit dans un petit langage : <code>-?\d+</code> désigne un entier, avec un signe moins facultatif ; <code>(?:A|B)</code> signifie « A ou B » ; <code>(...)?</code> rend une partie facultative ; <code>(?P&lt;nom&gt;...)</code> donne un nom à la partie reconnue, pour la retrouver ensuite.</p>
+<pre><code class="language-python">
+LINE = re.compile(
+    r"acc = (?:acc \+ (?P&lt;add&gt;-?\d+)|(?P&lt;sub&gt;-?\d+) - acc)"
+    r"(?: if acc (?P&lt;op&gt;[&lt;&gt;]) (?P&lt;bound&gt;-?\d+))?"
+)
+</code></pre>
+      <p>La méthode <code>fullmatch</code> exige que toute la ligne corresponde au motif. Une ligne qui ne suit aucune des quatre formes provoque donc une erreur, plutôt que d'être lue de travers. Chaque instruction devient un tuple de quatre éléments :</p>
+<pre><code class="language-python">
+kind = "add" if m["add"] is not None else "sub"
+x = int(m["add"] if kind == "add" else m["sub"])
+bound = int(m["bound"]) if m["bound"] is not None else None
+program.append((kind, x, m["op"], bound))
+</code></pre>
+      <p>La première ligne de l'exemple devient <code>("add", 48, "&lt;", 460)</code>, la deuxième <code>("sub", 1538, None, None)</code>. La valeur <code>None</code> indique l'absence de condition.</p>
+
+      <h2 id="executer" data-toc="Exécuter le programme">Exécuter le programme</h2>
+      <p>Une petite fonction décide si une instruction doit être exécutée. Sans condition, la réponse est toujours oui. Sinon, on compare l'accumulateur à la borne, avec une inégalité stricte comme l'impose l'énoncé : avec <code>if acc &lt; 100</code>, la valeur 100 elle-même ne déclenche pas l'instruction.</p>
+<pre><code class="language-python">
+def applies(acc, op, bound):
+    if op is None:
+        return True
+    return acc &lt; bound if op == "&lt;" else acc &gt; bound
+</code></pre>
+      <p>L'exécution parcourt ensuite les instructions dans l'ordre, une seule fois chacune. Le programme ne contient aucun saut ni aucune boucle : sa durée est fixée d'avance par son nombre de lignes.</p>
+<pre><code class="language-python">
+def execute(program, acc):
+    for kind, x, op, bound in program:
+        if applies(acc, op, bound):
+            acc = acc + x if kind == "add" else x - acc
+    return acc
+</code></pre>
+      <p>La partie&nbsp;1 se résume à <code>execute(program, 2026)</code>, qui donne bien 3545 sur l'exemple.</p>
+      <p>L'entrée utilisée pour écrire cette page compte 177 instructions, dont 94 ont une condition et 66 sont de la forme <code>X - acc</code>. À partir de 2026, 130 d'entre elles sont exécutées. Les nombres de l'entrée sont bien plus grands que ceux de l'exemple : l'accumulateur atteint, en valeur absolue, environ 1,5&nbsp;×&nbsp;10<sup>13</sup>. En Python, les entiers n'ont pas de taille maximale et le calcul reste exact. Ce ne serait pas forcément le cas dans un langage dont les entiers tiennent sur 32 bits, limités à environ 2,1&nbsp;×&nbsp;10<sup>9</sup>.</p>
+
+      <h2 id="geometrie" data-toc="Une instruction, toutes les valeurs">Ce qu'une instruction fait à toutes les valeurs</h2>
+      <p>Le programme est exécuté sur une seule valeur. Mais chaque instruction a un sens pour n'importe quelle valeur de l'accumulateur : c'est une <strong>fonction</strong>, qui associe à chaque entier un autre entier. Regarder ce qu'elle fait à toutes les valeurs à la fois aide à comprendre la forme du programme entier.</p>
+      <ul>
+        <li><code>acc = acc + X</code> décale chaque valeur de <var>X</var>. C'est une <strong>translation</strong> : les valeurs gardent leur ordre et leurs écarts.</li>
+        <li><code>acc = X - acc</code> envoie <var>a</var> sur <var>X</var>&nbsp;−&nbsp;<var>a</var>. Le milieu de ces deux nombres est (<var>a</var>&nbsp;+&nbsp;<var>X</var>&nbsp;−&nbsp;<var>a</var>)/2&nbsp;=&nbsp;<var>X</var>/2, quel que soit <var>a</var> : c'est une <strong>symétrie</strong> par rapport au point <var>X</var>/2. Les écarts sont conservés, mais l'ordre est inversé.</li>
+      </ul>
+      <p>Dans les deux cas, deux valeurs différentes restent différentes. On peut toujours revenir en arrière : la translation de <var>X</var> se défait par une translation de −<var>X</var>, et la symétrie se défait par elle-même, puisque <var>X</var>&nbsp;−&nbsp;(<var>X</var>&nbsp;−&nbsp;<var>a</var>)&nbsp;=&nbsp;<var>a</var>.</p>
+      <p>Une condition change cela. Elle coupe la droite en deux au point <var>Y</var> : d'un côté, les valeurs sont déplacées ; de l'autre, elles restent en place. Les valeurs déplacées peuvent alors arriver sur des valeurs qui n'ont pas bougé. La figure&nbsp;2 montre l'effet d'une instruction sur les entiers de 0 à 20 : chaque trait relie une valeur avant l'instruction (en haut) à sa valeur après (en bas).</p>
+
+      <figure class="figure" id="fig-ops">
+        <div class="stage"></div>
+        <figcaption><b>Figure 2.</b> Une instruction appliquée aux entiers de 0 à 20. Les traits verts relient les valeurs déplacées à leur nouvelle position ; les traits gris, verticaux, celles que la condition laisse en place. Une valeur d'arrivée atteinte par deux valeurs de départ est en rouge.</figcaption>
+      </figure>
+
+      <p>L'exemple <em>pliage</em> est <code>acc = 24 - acc if acc &gt; 12</code>. Les valeurs de 13 à 20 sont renvoyées de l'autre côté de 12, sur les valeurs de 11 à 4, qui elles ne bougent pas. Tout se passe comme si l'on pliait la droite au point 12 et que la moitié droite venait se poser sur la moitié gauche. Huit valeurs d'arrivée reçoivent alors deux valeurs de départ, et il n'y a plus que 13 valeurs distinctes au lieu de 21. Une translation conditionnelle produit le même genre de chevauchement : avec <code>acc = acc + 5 if acc &lt; 8</code>, les valeurs de 3 à 7 arrivent sur 8 à 12, déjà occupées.</p>
+      <p>Une instruction conditionnelle peut donc faire perdre de l'information : connaissant la valeur après l'instruction, on ne sait plus toujours quelle était la valeur avant. Elle ne fait pas toujours perdre d'information, cependant : si la valeur <var>X</var>/2 est assez loin de <var>Y</var>, ou si la translation éloigne les valeurs de la borne, aucune valeur n'en rejoint une autre. Les boutons et les curseurs permettent de chercher ces cas.</p>
+
+      <h2 id="fonction" data-toc="Le programme comme une fonction">Le programme comme une fonction</h2>
+      <h3>Suivre un paquet de valeurs</h3>
+      <p>Enchaînons maintenant les douze instructions de l'exemple, non plus sur une valeur mais sur toute une plage de valeurs de départ. Dans la figure&nbsp;3, chaque ligne horizontale représente l'état de l'accumulateur après une ligne du programme ; chaque valeur de départ trace un chemin du haut vers le bas.</p>
+      <p>Les valeurs s'éloignent beaucoup de leur point de départ : de 400 à 520 au départ, elles se trouvent entre 2&nbsp;026 et 2&nbsp;039 à la fin. Pour que la figure reste lisible, chaque ligne est donc recentrée sur ses propres valeurs ; la plus petite est indiquée à droite, avec le nombre de valeurs distinctes. L'échelle, elle, est la même pour toutes les lignes. Une translation ne change donc pas l'allure du paquet, une symétrie le retourne (les couleurs s'inversent), et un pliage le rétrécit.</p>
+
+      <figure class="figure wide" id="fig-flow">
+        <div class="stage"></div>
+        <figcaption><b>Figure 3.</b> L'exemple appliqué à une plage de valeurs de départ. La couleur d'un chemin dépend de sa valeur de départ, du vert pour la plus petite à l'or pour la plus grande. « L3 » désigne l'état après la ligne 3. Le chemin rouge est celui de la valeur suivie, dont les valeurs successives sont inscrites.</figcaption>
+      </figure>
+
+      <p>De 400 à 520, les 121 valeurs de départ n'aboutissent qu'à 14 emplacements différents. La première ligne, <code>acc + 48 if acc &lt; 460</code>, fait déjà chevaucher les valeurs de 412 à 459 avec celles de 460 à 507 ; les lignes 3, 5, 7, 9 et 11 replient encore le paquet. Quarante numéros d'objets, entre 412 et 507, finissent ainsi tous à l'emplacement 2026. Autour de 2026, au contraire, le paquet traverse le programme sans être plié : il est seulement déplacé et retourné, et chaque valeur de départ garde un emplacement à elle. Cela ne veut pas dire que l'emplacement 3545 n'est atteint qu'une fois : la valeur −1107, très loin de 2026, y aboutit aussi, par un autre chemin (troisième bouton).</p>
+
+      <h3>Tracer la fonction</h3>
+      <p>On peut aussi tracer la fonction elle-même : pour chaque valeur de départ <var>x</var>, on place le point dont la hauteur est la valeur de l'accumulateur après les <var>k</var> premières lignes. Pour <var>k</var>&nbsp;=&nbsp;0, c'est la droite <var>y</var>&nbsp;=&nbsp;<var>x</var>. La figure&nbsp;4 permet de faire varier <var>k</var>.</p>
+
+      <figure class="figure wide" id="fig-graph">
+        <div class="stage"></div>
+        <figcaption><b>Figure 4.</b> La valeur de l'accumulateur après les <var>k</var> premières lignes de l'exemple, en fonction de la valeur de départ. Le point doré correspond à la valeur de départ 2026, quand elle est dans la plage affichée. L'échelle verticale s'adapte aux valeurs atteintes après <var>k</var> lignes ; sur la plage de 380 à 540, elle se resserre fortement à mesure que les plis rapprochent les valeurs.</figcaption>
+      </figure>
+
+      <p>Le tracé est formé de segments de pente +1 ou −1. On le comprend avec ce qui précède : une translation ne change pas la pente, une symétrie change son signe, et une condition coupe un segment en deux morceaux au plus, dont l'un est déplacé et l'autre non. La composée de deux instructions sans condition est d'ailleurs encore de l'une des deux formes : <code>acc = 1538 - acc</code> suivie de <code>acc = acc + 513</code> équivaut à <code>acc = 2051 - acc</code>. Sur une plage où aucune condition ne coupe le paquet, tout le programme se réduit ainsi à une seule translation ou une seule symétrie.</p>
+      <p>Chaque condition peut au plus doubler le nombre de morceaux. Avec les huit conditions de l'exemple, il pourrait y en avoir jusqu'à 2<sup>8</sup>&nbsp;=&nbsp;256 ; on en compte 48 entre −1&nbsp;500 et 7&nbsp;000, tous concentrés entre 412 et 507, la zone que l'exemple semble avoir été construit pour replier. Pour la partie&nbsp;1, toute cette structure est inutile : une seule valeur nous intéresse, et la boucle suffit. Elle sera en revanche au cœur de la partie&nbsp;2.</p>
+
+      <h2 id="partie-2" data-toc="Partie 2">Partie 2 : remonter le programme</h2>
+      <p>Le manuel du logiciel révèle un malentendu : le programme ne prend pas un numéro d'objet pour donner un emplacement, mais l'inverse. Il prend un numéro d'emplacement et renvoie le numéro de l'objet qui s'y trouve. Les emplacements sont des entiers quelconques, éventuellement négatifs. Il faut trouver <em>tous</em> les emplacements que le programme transforme en 2026, et les compter.</p>
+      <p>Sur l'exemple, il y en a 40, de 412 à 507. Nous les avons déjà rencontrés : ce sont les quarante valeurs de départ que les plis de la figure&nbsp;3 envoient toutes sur 2026, et les points de la figure&nbsp;4 où la courbe touche la droite <var>y</var>&nbsp;=&nbsp;2026. La question est maintenant de les trouver sans avoir à essayer chaque entier.</p>
+
+      <h3>On ne peut pas tout essayer</h3>
+      <p>Les emplacements ne sont pas bornés. Même en se limitant aux valeurs de l'ordre de celles de l'entrée, environ 10<sup>14</sup> de part et d'autre de zéro, il faudrait exécuter le programme deux cent mille milliards de fois. Il faut se servir de la forme des instructions.</p>
+
+      <h3>Première idée : découper le programme en morceaux</h3>
+      <p>Nous avons vu que le programme est une fonction formée de morceaux de pente +1 ou −1. On peut calculer ces morceaux directement : on part de l'intervalle de tous les entiers, avec la fonction <var>x</var>&nbsp;↦&nbsp;<var>x</var>, puis chaque instruction transforme la fonction de chaque morceau (une translation change le décalage, une symétrie change aussi le signe de la pente) ; une condition coupe en deux tout morceau dont les valeurs franchissent la borne. À la fin, chaque morceau contient au plus une solution, puisqu'une fonction de pente ±1 ne prend jamais deux fois la même valeur : il suffit de résoudre une équation par morceau.</p>
+      <p>La méthode est correcte, mais le nombre de morceaux explose. Sur l'entrée, il dépasse trois millions après 81 lignes, et il continue de croître ; le calcul a été arrêté là. Le défaut est que l'on calcule le devenir de <em>toutes</em> les valeurs, alors que seules celles qui finissent sur 2026 nous intéressent.</p>
+
+      <h3>Remonter depuis 2026</h3>
+      <p>Partons donc de la fin. Après la dernière ligne, une seule valeur est voulue : 2026. Remontons d'une ligne. Quelles valeurs, juste avant cette ligne, mènent à une valeur voulue&nbsp;? Notons <var>V</var> l'ensemble des valeurs voulues après la ligne, <var>f</var> l'instruction et <var>C</var> sa condition. Une valeur <var>a</var> convient dans deux cas :</p>
+      <ul>
+        <li>la condition est vraie pour <var>a</var>, l'instruction s'exécute, et son résultat <var>f</var>(<var>a</var>) est dans <var>V</var> ;</li>
+        <li>la condition est fausse pour <var>a</var>, l'instruction est ignorée, et <var>a</var> lui-même est dans <var>V</var>.</li>
+      </ul>
+      <p>On appelle <strong>antécédents</strong> de <var>V</var> les valeurs ainsi obtenues. Le premier cas demande les valeurs <var>a</var> telles que <var>f</var>(<var>a</var>) est dans <var>V</var>. Comme <var>f</var> est une translation ou une symétrie, on peut la défaire : ce sont les valeurs de <var>V</var> décalées de −<var>X</var>, ou renvoyées de l'autre côté de <var>X</var>/2. On ne garde ensuite que celles où la condition est vraie. Le second cas garde les valeurs de <var>V</var> où la condition est fausse. La figure&nbsp;5 montre ces deux parties pour une instruction ; on peut y choisir soi-même les valeurs voulues.</p>
+
+      <figure class="figure" id="fig-pre">
+        <div class="stage"></div>
+        <figcaption><b>Figure 5.</b> Les antécédents d'un ensemble de valeurs par une instruction. En bas, les valeurs voulues après l'instruction, en rouge. En haut, les valeurs qui y mènent : en vert, celles sur lesquelles l'instruction s'exécute ; en or, celles qu'elle laisse en place parce que la condition est fausse.</figcaption>
+      </figure>
+
+      <p>Avec le pliage <code>acc = 24 - acc if acc &gt; 12</code> et les valeurs voulues de 4 à 8, on trouve deux groupes d'antécédents : 4 à 8 eux-mêmes, que la condition laisse en place, et 16 à 20, que le pliage renvoie sur 8 à 4. Une valeur voulue a ici deux antécédents. C'est le mouvement inverse de la perte d'information vue plus haut : en remontant, un pli dédouble ce qu'il avait superposé.</p>
+
+      <h3>Des intervalles plutôt que des valeurs</h3>
+      <p>Les ensembles de valeurs voulues deviennent vite immenses ; on ne peut pas les stocker valeur par valeur. Mais une translation envoie un intervalle d'entiers [<var>lo</var>,&nbsp;<var>hi</var>] sur un intervalle, [<var>lo</var>&nbsp;−&nbsp;<var>X</var>,&nbsp;<var>hi</var>&nbsp;−&nbsp;<var>X</var>], et une symétrie aussi, en échangeant les bornes : [<var>X</var>&nbsp;−&nbsp;<var>hi</var>,&nbsp;<var>X</var>&nbsp;−&nbsp;<var>lo</var>]. Une condition coupe un intervalle en deux au plus. On représente donc un ensemble par une liste d'intervalles disjoints, triés.</p>
+      <p>La fonction <code>split</code> coupe chaque intervalle à la borne d'une condition et renvoie deux listes : les morceaux où la condition est vraie et ceux où elle est fausse. Avec <code>acc &lt; Y</code>, la condition est vraie jusqu'à <var>Y</var>&nbsp;−&nbsp;1 ; avec <code>acc &gt; Y</code>, à partir de <var>Y</var>&nbsp;+&nbsp;1.</p>
+<pre><code class="language-python">
+def split(intervals, op, bound):
+    holds, fails = [], []
+    for lo, hi in intervals:
+        if op == "&lt;":
+            cut = bound - 1  # holds on [lo, cut], fails on [cut + 1, hi]
+        else:
+            cut = bound      # fails on [lo, cut], holds on [cut + 1, hi]
+        low, high = (lo, min(hi, cut)), (max(lo, cut + 1), hi)
+        for part, side in ((low, holds if op == "&lt;" else fails), (high, fails if op == "&lt;" else holds)):
+            if part[0] &lt;= part[1]:
+                side.append(part)
+    return holds, fails
+</code></pre>
+      <p>Après chaque ligne, <code>merge</code> trie les intervalles et réunit ceux qui se chevauchent ou se touchent, comme [1,&nbsp;3] et [4,&nbsp;6], qui forment [1,&nbsp;6]. Sans cette étape, la liste grossirait de morceaux inutiles. La remontée elle-même suit exactement les deux cas énoncés plus haut :</p>
+<pre><code class="language-python">
+def preimage(program, target):
+    wanted = [(target, target)]
+    for kind, x, op, bound in reversed(program):
+        if kind == "add":
+            moved = [(lo - x, hi - x) for lo, hi in wanted]
+        else:
+            moved = [(x - hi, x - lo) for lo, hi in wanted]
+        if op is None:
+            wanted = merge(moved)
+        else:
+            runs, _ = split(moved, op, bound)
+            _, stays = split(wanted, op, bound)
+            wanted = merge(runs + stays)
+    return wanted
+</code></pre>
+      <p><code>moved</code> contient les valeurs dont le résultat, si l'instruction s'exécutait, serait voulu ; on n'en garde que la partie où la condition est vraie (<code>runs</code>). <code>stays</code> est la partie de <code>wanted</code> où la condition est fausse. La partie&nbsp;2 additionne enfin les tailles des intervalles obtenus : <code>hi - lo + 1</code> pour chacun.</p>
+      <p>La figure&nbsp;6 remonte ainsi l'exemple ligne par ligne, depuis 2026. Comme dans la figure&nbsp;3, chaque ligne horizontale est recentrée sur ses propres valeurs, à une échelle commune.</p>
+
+      <figure class="figure wide" id="fig-back">
+        <div class="stage"></div>
+        <figcaption><b>Figure 6.</b> L'exemple parcouru à rebours. Chaque ligne horizontale montre les valeurs voulues avant la ligne du programme indiquée à gauche ; à droite, la plus petite d'entre elles, le nombre d'intervalles et le nombre de valeurs. Sur la dernière ligne traitée, le vert et l'or distinguent les deux cas.</figcaption>
+      </figure>
+
+      <p>La ligne 12 ne fait que déplacer la valeur voulue, de 2026 à 2385. La ligne 11, une symétrie conditionnelle, lui ajoute un second antécédent, 2384 ; comme il touche le premier, les deux forment un seul intervalle. Les lignes 9, 7, 5, 3 et 1 multiplient ensuite les intervalles, tandis que les autres lignes ne changent pas leur nombre. À la fin de la remontée, on obtient 19 intervalles, de 412 à 507, qui contiennent les 40 valeurs de l'énoncé.</p>
+
+      <h3>Un résultat toujours fini</h3>
+      <p>L'énoncé demande un nombre ; encore faut-il qu'il soit fini. C'est toujours le cas. Au départ, l'ensemble voulu est un seul intervalle fini. À chaque ligne, <code>runs</code> a au plus autant d'intervalles que <code>wanted</code>, et <code>stays</code> aussi : le nombre d'intervalles au plus double, et chacun reste fini, puisque défaire une translation ou une symétrie conserve la longueur et qu'une coupure ne fait que raccourcir. Après <var>n</var> lignes, dont <var>c</var> conditionnelles, il y a au plus 2<sup><var>c</var></sup> intervalles finis.</p>
+
+      <h3>Sur l'entrée</h3>
+      <p>Cette borne, 2<sup>94</sup> pour l'entrée, est très loin d'être atteinte. La figure&nbsp;7 compare, ligne par ligne, le nombre de morceaux du sens direct et le nombre d'intervalles de la remontée (lue de droite à gauche, puisqu'elle part de la fin).</p>
+
+      <figure class="figure wide" id="fig-cost2">
+        <div class="stage"></div>
+        <figcaption><b>Figure 7.</b> Sur l'entrée utilisée pour écrire cette page : en rouge, le nombre de morceaux après chaque ligne en sens direct, calcul arrêté après 81 lignes ; en vert, le nombre d'intervalles voulus avant chaque ligne en remontant depuis 2026. Échelle logarithmique : chaque graduation multiplie par dix.</figcaption>
+      </figure>
+
+      <p>La remontée a une forme remarquable. Pendant les 110 dernières lignes, l'ensemble voulu reste un seul intervalle, mais sa taille double à presque chaque condition : 1 valeur, puis 2, 4, 8, … jusqu'à environ 1,8 milliard avant la ligne 68. Ces conditions sont des pliages exacts : la moitié repliée vient se poser juste à côté de l'autre, sans recouvrement ni trou. Plus haut, les plis ne tombent plus aussi bien, et l'intervalle se fragmente. Avant la première ligne, il y a 85&nbsp;864 intervalles, pour un total de 133&nbsp;742&nbsp;684&nbsp;096&nbsp;692 valeurs. Le calcul prend moins d'un dixième de seconde.</p>
+
+      <h3>Généraliser plutôt que dupliquer</h3>
+      <p>La partie&nbsp;2 réutilise <code>parse</code> et la même représentation des instructions. Elle ne réutilise pas <code>execute</code>, mais elle repose sur la même lecture de l'énoncé : les tests comparent <code>preimage</code> à une recherche exhaustive fondée sur <code>execute</code>, sur 300 petits programmes tirés au hasard, et sur l'exemple. La partie&nbsp;1 aurait pu, elle aussi, passer par des intervalles : un intervalle réduit à une valeur traverse le programme sans être coupé. La boucle directe reste pourtant plus simple à lire, et on l'a gardée.</p>
+
+      <h2 id="code">Le code complet</h2>
+      <p>Voici la solution entière, telle qu'elle figure dans le dépôt, avec les deux parties.</p>
+      <div class="code-file">days/day11/solution.py</div>
+<!-- code:days/day11/solution.py -->
+<pre><code class="language-python">
+"""Advent of Code 2026, day 11: Sprawling Warehouse."""
+
+import re
+import sys
+from pathlib import Path
+
+ITEM = 2026
+
+LINE = re.compile(
+    r"acc = (?:acc \+ (?P&lt;add&gt;-?\d+)|(?P&lt;sub&gt;-?\d+) - acc)"
+    r"(?: if acc (?P&lt;op&gt;[&lt;&gt;]) (?P&lt;bound&gt;-?\d+))?"
+)
+
+
+def parse(text):
+    """One tuple (kind, x, op, bound) per line.
+
+    kind is "add" for `acc = acc + X` and "sub" for `acc = X - acc`;
+    op and bound are None when the instruction has no condition.
+    """
+    program = []
+    for line in text.strip().splitlines():
+        m = LINE.fullmatch(line.strip())
+        if not m:
+            raise ValueError(f"cannot read: {line!r}")
+        kind = "add" if m["add"] is not None else "sub"
+        x = int(m["add"] if kind == "add" else m["sub"])
+        bound = int(m["bound"]) if m["bound"] is not None else None
+        program.append((kind, x, m["op"], bound))
+    return program
+
+
+def applies(acc, op, bound):
+    """Whether the condition `if acc &lt;op&gt; bound` holds (always, without one)."""
+    if op is None:
+        return True
+    return acc &lt; bound if op == "&lt;" else acc &gt; bound
+
+
+def execute(program, acc):
+    """Run the program from top to bottom and return the final accumulator."""
+    for kind, x, op, bound in program:
+        if applies(acc, op, bound):
+            acc = acc + x if kind == "add" else x - acc
+    return acc
+
+
+def part1(program):
+    return execute(program, ITEM)
+
+
+def merge(intervals):
+    """Sort integer intervals (lo, hi) and join those that overlap or touch."""
+    merged = []
+    for lo, hi in sorted(intervals):
+        if merged and lo &lt;= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return merged
+
+
+def split(intervals, op, bound):
+    """The parts of the intervals where `acc &lt;op&gt; bound` holds, and the rest."""
+    holds, fails = [], []
+    for lo, hi in intervals:
+        if op == "&lt;":
+            cut = bound - 1  # holds on [lo, cut], fails on [cut + 1, hi]
+        else:
+            cut = bound      # fails on [lo, cut], holds on [cut + 1, hi]
+        low, high = (lo, min(hi, cut)), (max(lo, cut + 1), hi)
+        for part, side in ((low, holds if op == "&lt;" else fails), (high, fails if op == "&lt;" else holds)):
+            if part[0] &lt;= part[1]:
+                side.append(part)
+    return holds, fails
+
+
+def preimage(program, target):
+    """Every starting value that the program turns into `target`, as sorted,
+    disjoint intervals of integers.
+
+    The program is walked backwards. `wanted` holds the values that, at this
+    point of the program, lead to `target`. A value a before an instruction
+    leads there if the instruction runs on a and its result is wanted, or if
+    it does not run and a itself is wanted. Each instruction is a translation
+    or a reflection, so the values whose result is wanted form intervals too.
+    """
+    wanted = [(target, target)]
+    for kind, x, op, bound in reversed(program):
+        if kind == "add":
+            moved = [(lo - x, hi - x) for lo, hi in wanted]
+        else:
+            moved = [(x - hi, x - lo) for lo, hi in wanted]
+        if op is None:
+            wanted = merge(moved)
+        else:
+            runs, _ = split(moved, op, bound)
+            _, stays = split(wanted, op, bound)
+            wanted = merge(runs + stays)
+    return wanted
+
+
+def part2(program):
+    return sum(hi - lo + 1 for lo, hi in preimage(program, ITEM))
+
+
+def main():
+    path = Path(sys.argv[1]) if len(sys.argv) &gt; 1 else Path(__file__).parents[2] / "inputs" / "day11.txt"
+    program = parse(path.read_text())
+    print("Part 1:", part1(program))
+    print("Part 2:", part2(program))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+<!-- /code -->
+      <p>Pour obtenir les deux réponses à partir de sa propre entrée, placée dans <code>inputs/day11.txt</code> :</p>
+<pre><code>python3 days/day11/solution.py</code></pre>
+
+      <h2 id="cout">Coût de la solution</h2>
+      <p>La <strong>complexité</strong> d'un algorithme décrit comment son temps de calcul croît avec la taille de l'entrée ; on la note <var>O</var>(…) en ne gardant que le terme qui domine. Notons <var>n</var> le nombre d'instructions.</p>
+      <ul>
+        <li><strong>Lecture.</strong> Chaque ligne est examinée une fois par l'expression régulière, en un temps proportionnel à sa longueur : <var>O</var>(<var>n</var>) pour des lignes de longueur bornée.</li>
+        <li><strong>Exécution.</strong> Chaque instruction est considérée une fois et coûte une comparaison et une addition ou une soustraction : <var>O</var>(<var>n</var>). Les entiers de l'entrée tiennent sur une cinquantaine de bits ; les opérations sur eux restent quasi instantanées.</li>
+        <li><strong>Mémoire.</strong> La liste des instructions occupe <var>O</var>(<var>n</var>). On pourrait l'éviter en exécutant chaque ligne dès qu'elle est lue, mais la séparation entre lecture et exécution rend le code plus clair et permet de réexécuter le programme sur d'autres valeurs.</li>
+        <li><strong>Partie 2.</strong> Si <var>k</var> est le plus grand nombre d'intervalles rencontré, chaque ligne coûte <var>O</var>(<var>k</var> log <var>k</var>), à cause du tri de <code>merge</code> : <var>O</var>(<var>n</var>&nbsp;<var>k</var> log <var>k</var>) au total, et <var>O</var>(<var>k</var>) en mémoire. Dans le pire cas, <var>k</var> peut atteindre 2<sup><var>c</var></sup> pour <var>c</var> conditions ; sur l'entrée, il ne dépasse pas 85&nbsp;864. On pourrait éviter le tri, car les listes <code>runs</code> et <code>stays</code> sont déjà triées ou triées à l'envers, et une fusion linéaire suffirait.</li>
+      </ul>
+      <p>Sur l'entrée utilisée ici, la partie&nbsp;1 est immédiate et la partie&nbsp;2 prend moins d'un dixième de seconde.</p>
+
+      <h2 id="cas-limites">Cas limites</h2>
+      <h3>Des comparaisons strictes</h3>
+      <p><code>if acc &gt; 5</code> n'est pas déclenché par 5. L'énoncé le montre avec <code>acc = acc + 10 if acc &lt; 100</code>, qui laisse 100 inchangé. Un test vérifie les deux sens de comparaison à la borne.</p>
+      <h3>Des nombres négatifs</h3>
+      <p>Le signe moins peut apparaître dans <var>X</var> (<code>acc = acc + -8</code>, <code>acc = -52499068695024 - acc</code>) comme dans <var>Y</var>. Le motif <code>-?\d+</code> les accepte partout. Une ligne écrite <code>acc = acc - 8</code> ne fait en revanche pas partie du langage décrit par l'énoncé, et elle est refusée.</p>
+      <h3>Des lignes inattendues</h3>
+      <p>Une ligne qui ne correspond à aucune des quatre formes lève une <code>ValueError</code> qui la cite, au lieu d'être ignorée. Les lignes vides en fin de fichier et les espaces en bord de ligne sont tolérés.</p>
+      <h3>Un antécédent sur la borne</h3>
+      <p>Les valeurs égales à la borne d'une condition sont du côté où la condition est fausse. <code>split</code> coupe donc à <var>Y</var>&nbsp;−&nbsp;1 pour <code>&lt;</code> et à <var>Y</var> pour <code>&gt;</code>. Une erreur d'une unité ici ferait gagner ou perdre une valeur par coupure, sans que l'exemple suffise toujours à la révéler ; c'est la raison de la comparaison avec une recherche exhaustive dans les tests.</p>
+      <h3>Aucun emplacement</h3>
+      <p>Si aucune valeur ne mène à la cible, <code>preimage</code> renvoie une liste vide et la partie&nbsp;2 vaut 0.</p>
+      <h3>De très grands nombres</h3>
+      <p>Python calcule exactement quelle que soit la taille des entiers. L'outil ci-dessous, écrit en JavaScript, utilise le type <code>BigInt</code> : le type numérique ordinaire de JavaScript ne représente exactement les entiers que jusqu'à 2<sup>53</sup>, environ 9&nbsp;×&nbsp;10<sup>15</sup>. Les valeurs de l'entrée restent en dessous, mais une marge aussi faible n'était pas une garantie.</p>
+
+      <h2 id="essayer">Essayer avec vos données</h2>
+      <p>Vous pouvez coller ici votre propre programme et choisir le numéro d'objet. L'outil l'utilise de deux façons : comme valeur de départ pour la partie&nbsp;1, et comme valeur cible pour la partie&nbsp;2. Le calcul est effectué dans votre navigateur, avec le même algorithme traduit en JavaScript ; aucune donnée n'est envoyée.</p>
+      <figure class="figure" id="fig-try">
+        <div class="stage"></div>
+        <figcaption><b>Figure 8.</b> Le programme saisi, exécuté sur le numéro choisi (partie&nbsp;1), et le nombre de valeurs de départ qui donnent ce numéro (partie&nbsp;2). La trace complète donne la valeur de l'accumulateur après chaque ligne.</figcaption>
+      </figure>
+
+      <h2 id="exercices">Pour aller plus loin</h2>
+      <ol>
+        <li><strong>Simplifier le programme.</strong> Écrivez une fonction qui fusionne deux instructions consécutives sans condition en une seule, de la forme <code>acc = acc + X</code> ou <code>acc = X - acc</code>. Combien de lignes reste-t-il dans votre entrée une fois toutes les fusions possibles effectuées&nbsp;?</li>
+        <li><strong>Revenir en arrière.</strong> Sans condition, chaque instruction se défait. Écrivez la fonction qui retrouve la valeur de départ à partir de l'emplacement pour un programme sans condition. Que devient-elle quand une condition apparaît&nbsp;? Pourquoi la réponse n'est-elle plus unique&nbsp;?</li>
+        <li><strong>Le sens direct.</strong> Programmez la méthode des morceaux décrite au début de la partie&nbsp;2. Retrouvez les 48 morceaux de la figure&nbsp;4 et les 40 solutions de l'exemple. Jusqu'où va-t-elle sur votre entrée&nbsp;?</li>
+        <li><strong>Une fusion linéaire.</strong> Remplacez le tri de <code>merge</code> par une fusion de deux listes déjà triées. Attention : après une symétrie, <code>moved</code> est trié dans l'ordre inverse.</li>
+        <li><strong>Toutes les cibles à la fois.</strong> Quel objet possède le plus grand nombre d'emplacements dans l'exemple&nbsp;? Indice : chaque morceau du sens direct atteint chaque valeur au plus une fois.</li>
+        <li><strong>Un point fixe.</strong> Existe-t-il une valeur de départ qui ressort inchangée du programme de l'exemple&nbsp;? Sur un morceau de pente +1, le programme est une translation : quand peut-il avoir un point fixe&nbsp;? Et sur un morceau de pente −1&nbsp;?</li>
+      </ol>
+
+    </article>
+  </div>
+
+  <nav id="day-nav" aria-label="Navigation entre les jours"></nav>
+  <footer id="site-footer"></footer>
+
+  <script src="../assets/days.js"></script>
+  <script src="../assets/site.js"></script>
+  <script src="../assets/day11.js"></script>
+</body>
+</html>
